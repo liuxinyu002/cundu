@@ -1,0 +1,61 @@
+/*
+ * DESIGN.md §5 — 唯一事实来源视觉 Token（v1.3）
+ * P3 接入 @looseleaf 后，--ll-* 调校值覆写须回到本文件（见 ROADMAP P3「--ll-* 覆写守护」）。
+ */
+:root {
+  /* 1. 暖色数字纸张基底（纯净色块填充：零颗粒噪点、零扫描线、零做旧贴图） */
+  --cr-bg-paper: #faf9f6;
+  --cr-bg-paper-hover: #f6f5f2;
+  --cr-bg-dot-idle: rgba(35, 31, 32, 0.48);
+
+  /* 2. 墨色层级 */
+  --cr-ink-primary: #231f20; /* 正文、标题与手绘主墨线 */
+  --cr-ink-secondary: #6e6a66; /* 作者、朝代、小序、尾评 */
+  --cr-ink-muted: #a39e98; /* 首次引导提示、队列结束语 */
+
+  /* 3. 朱砂点睛色（蓄力反馈、手绘折角、藏书印章、钉住副笔触、注疏虚线） */
+  --cr-accent-cinnabar: #d94e34;
+  --cr-accent-cinnabar-soft: rgba(217, 78, 52, 0.12);
+
+  /* 4. 阴影与圆角 */
+  --cr-shadow-card:
+    0 14px 34px -4px rgba(20, 18, 16, 0.13),
+    0 2px 6px -1px rgba(20, 18, 16, 0.06);
+  --cr-radius-dot: 999px;
+  --cr-radius-card: 10px;
+
+  /* 5. 字体排印栈（正文衬线宋体系 + 元信息等宽 + Looseleaf 手写无衬线） */
+  --cr-font-reading:
+    "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia,
+    serif;
+  --cr-font-meta: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  --cr-font-hand:
+    "Kevin Sans", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", sans-serif;
+
+  /* 6. @looseleaf 手绘墨迹引擎基线常量（P3 安装组件后覆写守护目标值） */
+  --ll-seed-default: 42; /* 确定性 PRNG 种子，保障展开与滚动期间零随机抖动 */
+  --ll-pen-width: 1.25px; /* 基础钢笔线宽 */
+  --ll-pen-pressure: 1.25; /* 推荐笔压倍率（主墨线约 1.56px，副笔触约 1.06px） */
+  --ll-jitter-amp: 1.6; /* 手绘随性曲率偏移量 */
+  --ll-ink-opacity: 0.55; /* 卡片外框主墨线不透明度 */
+
+  /* 7. shadcn/ui & @looseleaf 语义变量映射 */
+  --background: var(--cr-bg-paper);
+  --foreground: var(--cr-ink-primary);
+  --card: var(--cr-bg-paper);
+  --card-foreground: var(--cr-ink-primary);
+  --popover: #231f20; /* 注释气泡深墨底色 */
+  --popover-foreground: #faf9f6; /* 注释气泡浅暖纸字色 */
+  --primary: var(--cr-ink-primary);
+  --primary-foreground: var(--cr-bg-paper);
+  --secondary: var(--cr-bg-paper-hover);
+  --secondary-foreground: var(--cr-ink-secondary);
+  --muted: var(--cr-bg-paper-hover);
+  --muted-foreground: var(--cr-ink-muted);
+  --accent: var(--cr-accent-cinnabar-soft);
+  --accent-foreground: var(--cr-accent-cinnabar);
+  --border: rgba(35, 31, 32, 0.12);
+  --ring: var(--cr-accent-cinnabar);
+  --radius: 10px;
+}

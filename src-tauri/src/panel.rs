@@ -1,0 +1,296 @@
+/*
+ * panel.rs — NSPanel 窗口基座（Phase 1）
+ *
+ * 架构（PRD §5.2 双窗口配合之「单一固定包络」方案）：
+ * - 固定 420×480 无边框透明非激活 NSPanel，右缘停靠、距顶 22% 屏高
+ * - IDLE 态仅右缘 20×44 热区可交互，其余区域 set_ignore_cursor_events 穿透；
+ *   EXPANDED 态可交互区 = 卡片 + 16px 离场缓冲带（由前端 set_region 推送）
+ * - 区域进出裁决由全局/本地 NSEvent 鼠标监听统一驱动（App 未激活时全局监听
+ *   仍送达；App 激活时由本地监听兜底），翻转时向前端回发 region:enter/exit
+ * - 全屏自动隐藏：collectionBehavior 仅设 CanJoinAllSpaces（不设
+ *   FullScreenAuxiliary），全屏空间下面板自动不可见，退出自动恢复
+ * - 零抢焦：悬停展开绝不 makeKey；点击卡片由 AppKit 使面板成为 key 窗口
+ *   （NonactivatingPanel 语义），单键/Cmd+C 仅在点击后才可捕获——结论记录
+ *   于 ROADMAP「验证记录」
+ */
+use std::ptr::NonNull;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use block2::RcBlock;
+use objc2_app_kit::{
+    NSEventMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
+use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelHandle, WebviewWindowExt};
+use tauri_nspanel::objc2_foundation::NSNotificationName;
+// 注：tauri_panel! 宏展开会向本模块引入 objc2::{Message, AnyObject, MainThreadMarker,
+// ...}、objc2_app_kit::NSEvent 与 objc2_foundation::{NSNotification, NSPoint, ...}，
+// 上述路径无需（也不可）重复导入。
+
+/// 包络尺寸（CSS px / 逻辑坐标）
+pub const ENVELOPE_W: f64 = 420.0;
+pub const ENVELOPE_H: f64 = 480.0;
+
+/// IDLE 态唯一可交互热区：右缘 20×44（与前端 stores/useReaderMachine.HOTZONE 一致）
+const HOTZONE: [f64; 4] = [400.0, 218.0, 20.0, 44.0];
+
+/// 默认停靠：距顶 22% 屏高（微点中心）
+const DOT_Y_RATIO: f64 = 0.22;
+
+tauri_panel! {
+    panel!(CunduPanel {
+        config: {
+            can_become_key_window: true,
+            can_become_main_window: false
+        }
+    })
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RegionRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Hotzone,
+    Card,
+}
+
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Kind::Hotzone => "hotzone",
+            Kind::Card => "card",
+        }
+    }
+}
+
+struct Region {
+    kind: Kind,
+    /// 窗口相对逻辑坐标 [x, y, w, h]（左上原点）
+    rect: [f64; 4],
+    /// 当前窗口是否整体鼠标穿透（ignoresMouseEvents）
+    ignoring: bool,
+}
+
+pub struct Interaction {
+    panel: PanelHandle<Wry>,
+    window: WebviewWindow<Wry>,
+    region: Mutex<Region>,
+}
+
+impl Interaction {
+    /// 光标位置 → 区域进出裁决。仅在主线程调用（监控回调与 run_on_main_thread）。
+    fn evaluate(&self) {
+        let Ok(mut region) = self.region.try_lock() else {
+            return;
+        };
+        // NSEvent.mouseLocation 与 NSWindow.frame 同为全局坐标（左下原点、点单位）
+        let frame = self.panel.as_panel().frame();
+        let loc = NSEvent::mouseLocation();
+        let rel_x = loc.x - frame.origin.x;
+        let rel_y = (frame.origin.y + frame.size.height) - loc.y;
+        let [rx, ry, rw, rh] = region.rect;
+        let inside =
+            rel_x >= rx && rel_x <= rx + rw && rel_y >= ry && rel_y <= ry + rh;
+
+        if inside == region.ignoring {
+            region.ignoring = !inside;
+            let kind = region.kind;
+            drop(region);
+            let _ = self.window.set_ignore_cursor_events(!inside);
+            let event = if inside { "region:enter" } else { "region:exit" };
+            let _ = self.window.emit(event, serde_json::json!({ "kind": kind.as_str() }));
+        }
+    }
+}
+
+/// 前端推送当前可交互区域（kind: "hotzone" | "card"）
+#[tauri::command]
+pub fn set_region(
+    app: AppHandle<Wry>,
+    kind: String,
+    rect: Option<RegionRect>,
+) {
+    let k = match kind.as_str() {
+        "card" => Kind::Card,
+        _ => Kind::Hotzone,
+    };
+    let r = rect.map(|r| [r.x, r.y, r.width, r.height]).unwrap_or(HOTZONE);
+    {
+        let state = app.state::<Interaction>();
+        let mut region = state.region.lock().unwrap();
+        region.kind = k;
+        region.rect = r;
+    }
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        app2.state::<Interaction>().evaluate();
+    });
+}
+
+pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| tauri::Error::AssetNotFound("main window".into()))?;
+
+    let panel = window.to_panel::<CunduPanel>()?;
+    panel.set_floating_panel(true); // NSFloatingWindowLevel
+    panel.set_collection_behavior(
+        // 仅 CanJoinAllSpaces：常规空间全部可见，全屏空间自动不可见（FR-09）
+        CollectionBehavior::new().can_join_all_spaces().value(),
+    )
+    ;
+    panel.set_hides_on_deactivate(false);
+    panel.set_transparent(true);
+    panel.set_has_shadow(false);
+    // tao 默认 setSharingType(None) 会把窗口排除在屏幕捕获之外，恢复为可捕获
+    // （便于开发调试截屏；正式版若需防截屏可在 P7 加回）
+    unsafe {
+        panel.as_panel().setSharingType(objc2_app_kit::NSWindowSharingType::ReadOnly);
+    }
+    panel.set_accepts_mouse_moved_events(true);
+    panel.set_ignores_mouse_events(true);
+
+    // 先上屏再定位：隐藏窗口期的 set_position 不总被 macOS 采纳
+    panel.show();
+    let (cocoa_x, cocoa_y) = position_panel(&panel)?;
+
+    // tao 首次上屏后会重排窗口位置：300ms 后在主线程强制回钉停靠点
+    let panel2 = panel.clone();
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = app2.run_on_main_thread(move || {
+            unsafe {
+                panel2.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
+            }
+            eprintln!(
+                "[cundu] panel frame re-pinned {:?}",
+                unsafe { panel2.as_panel().frame() }
+            );
+        });
+    });
+
+    app.manage(Interaction {
+        panel: panel.clone(),
+        window: window.clone(),
+        region: Mutex::new(Region {
+            kind: Kind::Hotzone,
+            rect: HOTZONE,
+            ignoring: true,
+        }),
+    });
+
+    install_mouse_monitors(app);
+    install_space_observer(app);
+    maybe_install_dev_autoloop(app);
+    Ok(())
+}
+
+/// 包络停靠：右缘、微点中心距顶 22% 屏高，整体钳制在屏内。
+/// 直接用 Cocoa setFrameOrigin（tauri 的 LogicalPosition 映射在此场景不可靠）。
+fn position_panel(
+    panel: &PanelHandle<Wry>,
+) -> tauri::Result<(f64, f64)> {
+    // 坐标以 Cocoa NSScreen 为准（tauri Monitor 的 size/scale 在该设备报告失真，见验证记录）
+    let mtm = objc2::MainThreadMarker::new().expect("main thread");
+    let screen = objc2_app_kit::NSScreen::screens(mtm)
+        .iter()
+        .next()
+        .expect("at least one screen");
+    let frame = unsafe { screen.frame() }; // 点单位；主屏 origin=(0,0)
+    let screen_w = frame.size.width;
+    let screen_h = frame.origin.y + frame.size.height;
+    let x = (screen_w - ENVELOPE_W).round();
+    let dot_center_y = (screen_h * DOT_Y_RATIO).round();
+    let y_top = (dot_center_y - ENVELOPE_H / 2.0)
+        .round()
+        .clamp(0.0, (screen_h - ENVELOPE_H).max(0.0));
+    // Cocoa 全局坐标：左下原点（AppKit 会把顶部钳制到菜单栏下方，符合安全区预期）
+    let cocoa_x = x;
+    let cocoa_y = screen_h - y_top - ENVELOPE_H;
+    unsafe {
+        panel.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
+    }
+    Ok((cocoa_x, cocoa_y))
+}
+
+fn app_primary_monitor(window: &WebviewWindow<Wry>) -> Option<tauri::Monitor> {
+    if let Ok(Some(m)) = window.primary_monitor() {
+        return Some(m);
+    }
+    window.current_monitor().ok().flatten()
+}
+
+/// 全局 + 本地 NSEvent 鼠标监听：App 未激活时全局监听送达；App 激活时本地兜底。
+/// 返回的 monitor 对象以 mem::forget 故意泄漏——需在应用生命周期内保持注册。
+fn install_mouse_monitors(app: &AppHandle<Wry>) {
+    let mask = NSEventMask::MouseMoved | NSEventMask::LeftMouseDragged;
+
+    let app_g = app.clone();
+    let global_block = RcBlock::new(move |_: NonNull<NSEvent>| {
+        app_g.state::<Interaction>().evaluate();
+    });
+    if let Some(monitor) = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block)
+    {
+        std::mem::forget(monitor);
+        eprintln!("[cundu] global mouse monitor installed");
+    }
+
+    let app_l = app.clone();
+    let local_block =
+        RcBlock::new(move |evt: NonNull<NSEvent>| -> *mut NSEvent {
+            app_l.state::<Interaction>().evaluate();
+            evt.as_ptr()
+        });
+    if let Some(monitor) = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block)
+    } {
+        std::mem::forget(monitor);
+        eprintln!("[cundu] local mouse monitor installed");
+    }
+}
+
+/// NSWorkspace 空间切换监听（验证项 3 + P5 系统环境感知基础）
+fn install_space_observer(app: &AppHandle<Wry>) {
+    let name: &'static NSNotificationName =
+        unsafe { NSWorkspaceActiveSpaceDidChangeNotification };
+    let ws = NSWorkspace::sharedWorkspace();
+    let center = ws.notificationCenter();
+    let app2 = app.clone();
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+        eprintln!("[cundu] active space changed");
+        let _ = app2.emit("system:space-changed", ());
+    });
+    let observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(name),
+            None,
+            None,
+            &block,
+        )
+    };
+    std::mem::forget(observer);
+}
+
+/// 开发辅助：CUNDU_DEV_AUTOEXPAND=1 时每 3s 循环触发展开/收起（供截图验证）
+fn maybe_install_dev_autoloop(app: &AppHandle<Wry>) {
+    if std::env::var("CUNDU_DEV_AUTOEXPAND").ok().as_deref() != Some("1") {
+        return;
+    }
+    let app2 = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(3));
+        eprintln!("[cundu][dev] auto-expand");
+        let _ = app2.emit("dev:auto-expand", ());
+        std::thread::sleep(Duration::from_secs(3));
+        eprintln!("[cundu][dev] auto-collapse");
+        let _ = app2.emit("dev:auto-collapse", ());
+    });
+}

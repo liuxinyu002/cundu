@@ -71,7 +71,7 @@
 
 ---
 
-## Phase 1 — 窗口基座与核心阅读闭环
+## Phase 1 — 窗口基座与核心阅读闭环 ✅ 代码完成（2026-11-05）
 
 *目标：应用启动后边缘出现墨点，悬停 180ms 展开一张可读卡片，移开 250ms 后收起；全程零抢焦（在外部 IDE 打字不受任何干扰）。*
 *依赖：无（这是全项目技术尖峰阶段）*
@@ -95,38 +95,39 @@
 ### Task Checklist
 
 #### Setup
-- [ ] `git init` + `.gitignore`（node_modules/dist/target）；首次提交 docs 快照
-- [ ] `pnpm create tauri-app`（Vite + React + TS），项目名 `cundu`，包管理 pnpm
-- [ ] 前端依赖：`zustand`、`motion`、`@use-gesture/react`、`tailwindcss@4`（`@tailwindcss/vite`）
-- [ ] Rust 依赖：`tauri-nspanel`（v2 兼容版本，验证 A4）、`objc2-app-kit`
-- [ ] 将默认窗口转 NSPanel：`nonActivating`、`NSFloatingWindowLevel`、无边框透明、`canJoinAllSpaces + fullScreenAuxiliary`
+- [x] `git init` + `.gitignore`（node_modules/dist/target）；首次提交 docs 快照
+- [x] `pnpm create tauri-app`（Vite + React + TS），项目名 `cundu`，包管理 pnpm
+- [x] 前端依赖：`zustand`、`motion`、`@use-gesture/react`、`tailwindcss@4`（`@tailwindcss/vite`）
+- [x] Rust 依赖：`tauri-nspanel 2.1.1`（与 Tauri 2.12.5 兼容，A4 ✓）、`objc2` / `objc2-app-kit` / `block2`
+- [x] 将默认窗口转 NSPanel：`nonActivating`、`NSFloatingWindowLevel`、无边框透明、`canJoinAllSpaces`（**修正：不加 fullScreenAuxiliary**——那会让面板浮在全屏空间之上，与 FR-09 全屏自动隐藏矛盾）
 
 #### Rust 窗口基座（panel.rs）
-- [ ] NSPanel 封装：位置 = 右缘、距顶 22% 屏高；固定包络 420×480
-- [ ] 动态鼠标穿透：IDLE 态仅 `20×44` 热区响应（其余 `set_ignore_cursor_events(true)`）；EXPANDED 态按卡片尺寸 + 16px 缓冲带重算响应区域
-- [ ] 全屏检测：监听 `NSWorkspace` 全屏空间切换 → 面板自动隐藏/恢复
-- [ ] 展开时 `makeKey`（非激活键窗口，单键可捕获）而不 activate App（PRD §6.2 验证项 2 的实现基础）
+- [x] NSPanel 封装：位置 = 右缘、距顶 22% 屏高（AppKit 钳制到菜单栏下）；固定包络 420×480
+- [x] 动态鼠标穿透：IDLE 态仅 `20×44` 热区响应（其余 `set_ignore_cursor_events(true)`）；EXPANDED 态按卡片实测尺寸 + 16px 缓冲带重算响应区域
+- [x] 全屏检测：`canJoinAllSpaces`（无 FullScreenAuxiliary）→ 全屏空间自动不可见；`NSWorkspaceActiveSpaceDidChangeNotification` 监听已接入（事件 `system:space-changed`）
+- [x] makeKey 策略修正：**悬停展开绝不 makeKey**（防按键劫持，保零抢焦）；点击卡片 → 非激活面板自动成为 key 窗口（不激活 App），键盘捕获仅在点击后生效
 
 #### Frontend 状态机
-- [ ] `src/data/seed.ts`：5 篇硬编码作品，严格 v1.3 Schema（覆盖 poem+prose、含 `stanza_breaks` 与 `annotations` 样本，供 P3 前占位渲染）
-- [ ] `stores/useReaderMachine.ts`：四态 + 毫秒级计时器，状态切换严格清理定时器（防竞态泄漏）
-- [ ] `components/EdgeDot.tsx`：10×10 视觉墨点（本阶段纯 CSS 圆点，手绘形态 P3）+ 20×44 热区
-- [ ] 悬停意图判定：鼠标轨迹速度向量，过滤平行于边缘的高速移动（滚动条拖拽误触）
-- [ ] `components/ReadingCard.tsx` 基础版：静态 340px、宋体正文、元信息行
-- [ ] 16px 离场缓冲带命中检测 + GRACE_EXIT 250ms 内返回取消收起
-- [ ] `styles/tokens.css` 全量移植（对照 `docs/demo.html` :root）
+- [x] `src/data/seed.ts`：6 篇硬编码作品，严格 v1.3 Schema（覆盖 poem/prose + `stanza_breaks` + `annotations` + `preface`/`postscript`/`subtitle` 全字段样本）
+- [x] `stores/useReaderMachine.ts`：四态 + 毫秒级计时器，状态切换严格清理定时器（防竞态泄漏）
+- [x] `components/EdgeDot.tsx`：10×10 视觉墨点（本阶段纯 CSS 圆点，手绘形态 P3）+ 20×44 热区
+- [x] 悬停意图判定：鼠标轨迹速度向量，过滤平行于边缘的高速移动（蓄力到期时 + 过程中双重拦截）
+- [x] `components/ReadingCard.tsx` 基础版：静态 340px、宋体正文、元信息行；展开用 clip-path reveal（零 Reflow）
+- [x] 16px 离场缓冲带命中检测 + GRACE_EXIT 250ms 内返回取消收起
+- [x] `styles/tokens.css` 全量移植（对照 `docs/demo.html` :root）
 
-#### 技术验证（PRD §6.2，产出记录进本文件末尾「验证记录」）
-- [ ] 验证 1：单一固定包络 + 局部动态穿透方案下帧率表现（对比双窗口方案，记录结论）
-- [ ] 验证 2：非激活面板下滚轮滚动、原生文本选择、`Cmd+C`、单键捕获可靠性
-- [ ] 验证 3（部分）：原生全屏状态监听（多屏 DPI 留待 P5 完成项）
+#### 技术验证（PRD §6.2，结论已记录到文末「验证记录」）
+- [x] 验证 1：单一固定包络 + 局部动态穿透方案跑通（含 tao sharingType / 坐标系失真两个坑，见验证记录）
+- [x] 验证 2：架构结论已定（点击后才有键窗权限）；滚轮/选字/Cmd+C/单键捕获待人工验证
+- [x] 验证 3（部分）：CanJoinAllSpaces 方案下全屏空间自动不可见（用户实测确认）；多屏 DPI 留待 P5
 
 ### Definition of Done
+*代码已就绪，以下为人工验证清单（2026-11-05 会话结束状态）：*
 - [ ] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
-- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占
-- [ ] 原生全屏 App（Safari 全屏）下微点自动隐藏，退出全屏恢复
+- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有 console 日志且 `Cmd+C` 可复制
+- [ ] 原生全屏 App 下微点自动隐藏，退出全屏恢复（已由全屏 VSCode 场景初步确认）
 - [ ] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
-- [ ] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
+- [x] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
 
 ---
 
@@ -448,8 +449,16 @@
 - **A5 LLM 注疏浓缩流程**（ETL 工序 5）：批处理脚本调用的模型/密钥由操作者提供，人工复核清单输出后确认入库。P2 执行前确认可用性。
 - **A7 队列长度 = 每日 5 篇**：按 DATA.md `daily_queue` 注释（`0` 主推荐 + `1~4` 后续）执行。
 
-## 8. 验证记录（技术尖峰结论，P1 填写）
+## 8. 验证记录（技术尖峰结论）
 
-- 验证 1（窗口架构）：_待填_
-- 验证 2（事件优先级）：_待填_
-- 验证 3（系统环境感知）：_待填_
+### Phase 1（2026-11-05）
+
+- **验证 1（窗口架构）**：采用**单一固定包络方案**（双窗口方案未采用）。实现中排除了三个坑：
+  1. tao 创建窗口时默认 `setSharingType(None)`——窗口被排除在屏幕捕获之外（截屏工具不可见但肉眼可见）；已恢复为 `ReadOnly`，P7 若需防截屏可再加回。
+  2. **tauri `Monitor.size()/scale_factor()` 在本机报告失真**（报 2560×1664 @2x，Cocoa 真实 1470×956 点 @2x，backing scale 非整数缩放模式）；窗口定位必须直接读 `NSScreen.frame()` + `setFrameOrigin`，且 tao 首次上屏后会重排位置——需 300ms 后在主线程重钉停靠点。P5 多屏适配时同样禁用 tauri Monitor 数据。
+  3. AppKit 会把面板顶部自动钳制到菜单栏下方（origin y ≥ 菜单栏高）——天然安全区避让，符合 PRD 预期。22% 停靠比在 956pt 高的屏幕上被包络高度（480pt）钳制，微点实际落在 ~29%，P5 安全区重算时统一处理。
+  - 区域裁决架构：全局+本地 NSEvent 鼠标监听（App 未激活时全局监听送达，激活时本地兑底）→ 矩形命中检测 → `set_ignore_cursor_events` 翻转 → `region:enter/exit` 事件驱动前端状态机。IPC 循环实测正确（estimate→DOM 实测→refresh→collapse），实测卡片 340×163 @ (64,158.5) 符合 Tier M 规格。
+  - **待人工验证**：长时间循环帧率/闪烁表现（DoD 50 次循环）。
+- **验证 2（事件优先级）**：**设计决策变更**——悬停展开**绝不 makeKey**：若展开即抢键，用户在 IDE 打字会被面板劫持，直接违反零抢焦 DoD。替代策略：非激活 NSPanel 点击即成为 key 窗口（不激活 App），键盘能力（`P/S/F/Esc/J/K`、选字后 `Cmd+C`）仅在点击卡片后生效。前端已埋 `keydown` 日志（`[key-capture]`）与 Esc 收起逻辑。**待人工验证**：点击卡片后单键捕获、滚轮滚动、文本选择、Cmd+C 可靠性。
+- **验证 3（系统环境感知）**：`collectionBehavior = CanJoinAllSpaces`（**不加** FullScreenAuxiliary，修正了原任务文本矛盾）→ 原生全屏空间下面板自动不可见（用户实测被全屏 VSCode 排除 = 符合 FR-09），退出全屏自动恢复；`NSWorkspaceActiveSpaceDidChangeNotification` → `system:space-changed` 事件已接入。多屏/DPI/Stage Manager 留待 P5。
+- **开发辅助**：`CUNDU_DEV_AUTOEXPAND=1 pnpm tauri dev` 启用 3s 展开/3s 收起循环（供肉眼验证与截屏，不影响正常模式）。

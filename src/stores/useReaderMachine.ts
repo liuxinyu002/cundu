@@ -1,0 +1,221 @@
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import type { Work } from "../data/seed";
+import { seedQueue } from "../data/seed";
+
+/*
+ * 核心状态机（DESIGN §2.1）：
+ *   IDLE_DOT → CHARGING → EXPANDED ↔ GRACE_EXIT → IDLE_DOT
+ * （PINNED 状态 Phase 4 加入。）
+ *
+ * 区域与鼠标穿透由 Rust 侧统一裁决：前端仅在本文件中调用 set_region 同步
+ * 「当前可交互矩形」（窗口相对逻辑坐标），Rust 全局鼠标监听在进出矩形时
+ * 翻转 set_ignore_cursor_events 并回发 region:enter / region:exit 事件。
+ */
+
+export type Phase = "IDLE_DOT" | "CHARGING" | "EXPANDED" | "GRACE_EXIT";
+export type RegionKind = "hotzone" | "card";
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** DESIGN §2.2 核心时间参数 */
+export const CHARGE_MS = 180;
+export const GRACE_MS = 250;
+
+/** 包络与热区常量（窗口相对，CSS px） */
+export const ENVELOPE = { width: 420, height: 480 };
+/** IDLE 态唯一可交互区：右缘 20×44 热区（视觉微点居中） */
+export const HOTZONE: Rect = {
+  x: ENVELOPE.width - 20,
+  y: ENVELOPE.height / 2 - 22,
+  width: 20,
+  height: 44,
+};
+/** 离场安全缓冲带 */
+export const BUFFER_PX = 16;
+
+let chargeTimer: ReturnType<typeof setTimeout> | null = null;
+let graceTimer: ReturnType<typeof setTimeout> | null = null;
+let velocityGate: (() => boolean) | null = null;
+
+function clearTimers() {
+  if (chargeTimer !== null) {
+    clearTimeout(chargeTimer);
+    chargeTimer = null;
+  }
+  if (graceTimer !== null) {
+    clearTimeout(graceTimer);
+    graceTimer = null;
+  }
+}
+
+function inflate(rect: Rect, by: number): Rect {
+  return {
+    x: rect.x - by,
+    y: rect.y - by,
+    width: rect.width + by * 2,
+    height: rect.height + by * 2,
+  };
+}
+
+/** 展开动画前预估卡片区域（渲染后由 ReadingCard 实测覆盖） */
+function estimateCardRect(work: Work): Rect {
+  const lines = work.paragraphs.length;
+  const estH = Math.min(
+    440,
+    Math.max(140, lines * 23 + 24 /* meta */ + 32 /* padding */),
+  );
+  const cardW = work._computed.target_width_px;
+  const card: Rect = {
+    x: ENVELOPE.width - BUFFER_PX - cardW,
+    y: ENVELOPE.height / 2 - estH / 2,
+    width: cardW,
+    height: estH,
+  };
+  return clampToEnvelope(inflate(card, BUFFER_PX));
+}
+
+function clampToEnvelope(rect: Rect): Rect {
+  const x = Math.max(0, Math.min(rect.x, ENVELOPE.width - 1));
+  const y = Math.max(0, rect.y);
+  const width = Math.min(rect.width, ENVELOPE.width - x);
+  const height = Math.min(rect.height, ENVELOPE.height - y);
+  return { x, y, width, height };
+}
+
+function pushRegion(kind: RegionKind, rect: Rect) {
+  invoke("set_region", { kind, rect }).catch((e) => console.error(e));
+}
+
+interface ReaderMachine {
+  phase: Phase;
+  queueIndex: number;
+  /** 蓄力被速度过滤拒绝后，必须先离开热区才能再次蓄力 */
+  rejected: boolean;
+  enterRegion: (kind: RegionKind) => void;
+  exitRegion: (kind: RegionKind) => void;
+  expand: () => void;
+  collapse: () => void;
+  /** 拒绝当前蓄力（平行边缘高速移动判定为滚动条拖拽） */
+  rejectCharge: () => void;
+  /** ReadingCard 渲染后实测卡片矩形，覆盖预估值 */
+  refreshCardRect: (rect: Rect) => void;
+  registerVelocityGate: (gate: (() => boolean) | null) => void;
+}
+
+export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
+  phase: "IDLE_DOT",
+  queueIndex: 0,
+  rejected: false,
+
+  enterRegion: (kind) => {
+    const { phase, rejected } = get();
+    if (kind === "hotzone") {
+      if (phase !== "IDLE_DOT" || rejected) return;
+      set({ phase: "CHARGING" });
+      chargeTimer = setTimeout(() => {
+        chargeTimer = null;
+        if (velocityGate?.()) {
+          get().rejectCharge();
+          return;
+        }
+        get().expand();
+      }, CHARGE_MS);
+    } else if (kind === "card") {
+      if (phase === "GRACE_EXIT") {
+        if (graceTimer !== null) {
+          clearTimeout(graceTimer);
+          graceTimer = null;
+        }
+        set({ phase: "EXPANDED" });
+      }
+    }
+  },
+
+  exitRegion: (kind) => {
+    const { phase } = get();
+    if (kind === "hotzone") {
+      if (phase === "CHARGING") {
+        if (chargeTimer !== null) {
+          clearTimeout(chargeTimer);
+          chargeTimer = null;
+        }
+        set({ phase: "IDLE_DOT", rejected: true });
+      }
+    } else if (kind === "card") {
+      if (phase === "EXPANDED") {
+        set({ phase: "GRACE_EXIT" });
+        graceTimer = setTimeout(() => {
+          graceTimer = null;
+          get().collapse();
+        }, GRACE_MS);
+      }
+    }
+  },
+
+  expand: () => {
+    const { phase, queueIndex } = get();
+    if (phase === "EXPANDED") return;
+    chargeTimer = null;
+    const work = seedQueue[queueIndex];
+    // 先推送预估区域（渲染后 refreshCardRect 实测覆盖），
+    // 避免光标从热区移向卡片的瞬间被误判离开区域。
+    pushRegion("card", estimateCardRect(work));
+    set({ phase: "EXPANDED" });
+  },
+
+  collapse: () => {
+    clearTimers();
+    set({ phase: "IDLE_DOT", rejected: false });
+    pushRegion("hotzone", HOTZONE);
+  },
+
+  rejectCharge: () => {
+    if (chargeTimer !== null) {
+      clearTimeout(chargeTimer);
+      chargeTimer = null;
+    }
+    set({ phase: "IDLE_DOT", rejected: true });
+  },
+
+  refreshCardRect: (rect) => {
+    const { phase } = get();
+    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT") return;
+    pushRegion("card", clampToEnvelope(inflate(rect, BUFFER_PX)));
+  },
+
+  registerVelocityGate: (gate) => {
+    velocityGate = gate;
+  },
+}));
+
+/** App 挂载时调用：订阅 Rust 侧区域进出事件（唯一权威来源） */
+export async function initRegionEvents(): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisteners = await Promise.all([
+    listen<{ kind: RegionKind }>("region:enter", (e) =>
+      useReaderMachine.getState().enterRegion(e.payload.kind),
+    ),
+    listen<{ kind: RegionKind }>("region:exit", (e) =>
+      useReaderMachine.getState().exitRegion(e.payload.kind),
+    ),
+  ]);
+
+  // 开发辅助：CUNDU_DEV_AUTOEXPAND=1 时由 Rust 侧循环触发，供截图验证
+  const devExpand = await listen("dev:auto-expand", () => {
+    const { phase, expand } = useReaderMachine.getState();
+    if (phase === "IDLE_DOT") expand();
+  });
+  const devCollapse = await listen("dev:auto-collapse", () => {
+    useReaderMachine.getState().collapse();
+  });
+
+  return () => {
+    for (const un of [...unlisteners, devExpand, devCollapse]) un();
+  };
+}
