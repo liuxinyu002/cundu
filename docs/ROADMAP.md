@@ -1,0 +1,455 @@
+# 寸读 · Cundu — 实施路线图（ROADMAP）
+
+> **版本**：v1.0（基于 PRD v1.3 / DESIGN v1.3 / DATA v1.3 生成）
+> **状态**：待执行。本文档是实施的唯一进度事实来源——任何会话开始时先读本文档，从当前阶段第一个未完成任务继续。
+> **规范优先级**：实现与 `docs/prd.md`、`docs/design.md`、`docs/data.md` 冲突时，以三份规范为准并回来修订本图。
+
+---
+
+## 0. 愿景与边界
+
+- **一句话**：驻留桌面边缘的轻量文学阅读伴侣——平时收敛为 10px 墨点，悬停 180ms 展开一篇完整的古诗、散文或短故事，移开即收起。
+- **用户**：macOS 深度用户（开发者优先），在编译等待、切任务间隙等 1–10 分钟碎片场景阅读。
+- **差异点**：零摩擦（无书架直达正文）、零抢焦（非激活 NSPanel 不打断当前工作）、内容包裹（窗口随体裁自适应）、单篇完整（不拆页截断）。
+- **硬约束**：本地优先（无网络依赖、无遥测）；macOS 优先；Tauri v2 技术栈已锁定（见 §2）。
+- **明确不做（v1）**：社交评论/打卡/排行榜、无限信息流、AI 解读问答、网页剪藏、EPUB/PDF 导入、监控键盘推断空闲、TTS、云同步、多端（P2 之后另行立项）。
+
+## 1. 关键常量速查（实施时勿再翻文档）
+
+| 类别 | 常量 |
+|---|---|
+| 微点视觉 / 热区 | `10×10px` 墨滴 / `20×44px` 隐形热区；蓄力时膨胀 `14×18px` 染朱砂 |
+| 宿主窗口包络 | 固定 `420×480px` 透明非激活 NSPanel（Tier L `380×440` + `16px` 缓冲 ×2） |
+| 时间参数 | 蓄力 `180ms`；展开 `220ms cubic-bezier(0.22,1,0.36,1)`；正文淡入 `140ms`（延迟 `60ms`）；收起 `180ms cubic-bezier(0.4,0,0.2,1)`；离场缓冲 `16px + 250ms`；切篇高度过渡 `200ms` |
+| 三档容器 | Tier S `240px / 15px·1.65 / 14·20px 内边距`；Tier M `340px / 14.5px·1.58 / 16·22px`；Tier L `380px / 14px·1.55 / 18·24px / 高 ≤ min(440px, 视口)` |
+| 档位判据（编译期） | 字数 `<60 → S`，`60–300 → M`，`>300 → L`；总字数门禁 `≤2500` |
+| 切篇手势 | 水平拖拽 `>55px` 且 `\|ΔX\| ≥ 1.4\|ΔY\|`；跟手阻尼 + `≤1.5deg` 微倾角 |
+| 注释气泡 | 最大宽 `180px`，深墨 `#231F20` 底；释义硬门禁 ≤48 字（策展指引 15–48，A3 决议）；`collisionPadding=12`，`delayDuration=80` |
+| 墨迹基线 | `--ll-seed 42` / 笔宽 `1.25px` / 笔压 `1.25` / 曲率 `1.6px` / 主线不透明度 `0.55`；Calm 模式曲率收敛 `0.5` |
+| 快捷键 | `Esc` 退聚焦→取消钉住→收起；`P` 钉住；`S` 收藏；`F` 聚焦；`→/J` `←/K` 切篇 |
+| 每日队列 | `daily_queue` 每日 5 篇（`0` 主推荐 + `1~4`），三体裁均衡轮换，队尾仅结束语 |
+
+## 2. 技术栈（PRD §5.1 已锁定，不再论证）
+
+| 层 | 选择 | 用途 |
+|---|---|---|
+| 桌面宿主 | Tauri v2 + Vite + TypeScript + pnpm | WKWebView 低占用单包分发 |
+| 原生窗口 | `tauri-nspanel` (v2) + `objc2-app-kit` | 非激活悬浮 NSPanel、全屏自动隐藏、动态鼠标穿透 |
+| 菜单/托盘 | Tauri v2 `menu` & `tray-icon`（底层 NSMenu） | 菜单栏图标 + 原生毛玻璃右键菜单 |
+| 前端 | React 19 + Zustand | 状态机 `IDLE_DOT → CHARGING → EXPANDED ↔ GRACE_EXIT → PINNED` |
+| 样式 | Tailwind CSS v4 + CSS Variables + 按需 `@looseleaf`（shadcn registry，源码入库，5 组件白名单） | `--cr-*` Token 1:1 映射；`--ll-*` 墨迹基线按 DESIGN 调校值覆写 |
+| 动效/手势 | Motion (Framer Motion) + `@use-gesture/react` | 展开/收起动画、切篇拖拽、正文选字隔离 |
+| 浮层 | `@floating-ui/react`（Radix Popper 底座） | 注疏气泡定位与避让 |
+| 数据 | `rusqlite`（Rust）+ `tauri-plugin-store` | 只读作品库 + 用户状态表；偏好/微点位置持久化 |
+| 数据构建 | Node.js `tsx` + `Zod` + `OpenCC-js` + `better-sqlite3` | 离线 ETL、Schema 校验、Tier 预计算、生成 `corner_read.db` |
+
+工程目录遵循 PRD §5.2（`scripts/`、`src/`、`src-tauri/` 三分区）。视觉 Token 直接从 `docs/demo.html` 的 `:root` 与 DESIGN §5 移植。
+
+## 3. 数据模型（全量前置设计，SQL 权威版本见 DATA.md §5）
+
+| 表 | 字段要点 | P1 | P2 | P3 | P4 | P6 | P7 |
+|---|---|---|---|---|---|---|---|
+| `works` | v1.3 Schema 全字段 + `_computed`（char_count/layout_tier/target_width_px/content_hash） | —（硬编码种子） | ✓ 建表入库 60 篇 | | | | 扩至 120 篇 |
+| `user_work_state` | work_id PK、is_favorite、scroll_top_px、read_completed、last_opened_at、saved_content_hash | — | ✓ 建表（只读接入） | | ✓ 启用写入 | ✓ 列表查询 | |
+| `daily_queue` | (date_key, queue_order) PK、work_id、is_main_pick_viewed | — | ✓ 建表 + 生成算法 | | | | |
+
+**迁移策略**：随包分发的 `corner_read.db` 只含静态表；首次启动搬运至 `app_data_dir`；应用升级检测 works 汇总 hash 变化 → 重建静态表并保留 `user_work_state`，`saved_content_hash` 不匹配时安全重置滚动偏移。
+
+## 4. 阶段总览
+
+| 阶段 | 目标 | 新表 | 新 IPC | 会话数 |
+|---|---|---|---|---|
+| 1 | 窗口基座与核心阅读闭环（技术尖峰 + MVP 循环） | 0 | 0 | 2–3 |
+| 2 | 数据基座：ETL 流水线 + SQLite + 每日推荐（60 篇） | 3 | +4 | 2–3 |
+| 3 | 三档排印自适应 + `@looseleaf` 墨迹体系 | 0 | 0 | 2–3 |
+| 4 | 手势、钉住、收藏与进度持久化 | 0 | +2 | 1–2 |
+| 5 | 系统集成：菜单/聚焦/多屏/全屏/引导 | 0 | +2 | 2 |
+| 6 | 藏书册二级面板与设置生效 | 0 | +4 | 1–2 |
+| 7 | 语料补全（120 篇）、打磨与 DMG 发布 | 0 | 0 | 1–2（语料内容可并行） |
+
+排序逻辑：**最高技术风险前置**（P1 验证 PRD §6.2 全部三项——NSPanel 零抢焦是整个产品的存在前提）；数据基座（P2）先于排印（P3），因为三档排版必须用真实差异语料验证；交互深化（P4）与系统集成（P5）依赖前三阶段的稳定底座。
+
+---
+
+## Phase 1 — 窗口基座与核心阅读闭环
+
+*目标：应用启动后边缘出现墨点，悬停 180ms 展开一张可读卡片，移开 250ms 后收起；全程零抢焦（在外部 IDE 打字不受任何干扰）。*
+*依赖：无（这是全项目技术尖峰阶段）*
+*工作量：2–3 会话*
+
+### What's New
+- Tauri v2 + Vite + React 19 + TS 脚手架，透明非激活 NSPanel 宿主窗口
+- `IDLE_DOT → CHARGING → EXPANDED → GRACE_EXIT` 四态状态机（PINNED 留 P4）
+- 硬编码 5 篇种子作品（内联 JSON），静态 Tier M 卡片基础排版
+- 悬停蓄力判定（速度/方向向量过滤滚动条拖拽与快速掠过）
+- PRD §6.2 三项技术验证全部出结论
+
+### Frontend
+- 基础卡片：元信息行 + `paragraphs` 渲染（暂不含注疏交互、preface/postscript——P3）
+- 220ms/180ms/140ms 动效（Motion）
+
+### Infrastructure
+- `tauri.conf.json`：transparent、无装饰、alwaysOnTop、skipTaskbar、420×480、启动隐藏
+- `tokens.css`：DESIGN §5 全量 `--cr-*` 变量 + shadcn 语义映射
+
+### Task Checklist
+
+#### Setup
+- [ ] `git init` + `.gitignore`（node_modules/dist/target）；首次提交 docs 快照
+- [ ] `pnpm create tauri-app`（Vite + React + TS），项目名 `cundu`，包管理 pnpm
+- [ ] 前端依赖：`zustand`、`motion`、`@use-gesture/react`、`tailwindcss@4`（`@tailwindcss/vite`）
+- [ ] Rust 依赖：`tauri-nspanel`（v2 兼容版本，验证 A4）、`objc2-app-kit`
+- [ ] 将默认窗口转 NSPanel：`nonActivating`、`NSFloatingWindowLevel`、无边框透明、`canJoinAllSpaces + fullScreenAuxiliary`
+
+#### Rust 窗口基座（panel.rs）
+- [ ] NSPanel 封装：位置 = 右缘、距顶 22% 屏高；固定包络 420×480
+- [ ] 动态鼠标穿透：IDLE 态仅 `20×44` 热区响应（其余 `set_ignore_cursor_events(true)`）；EXPANDED 态按卡片尺寸 + 16px 缓冲带重算响应区域
+- [ ] 全屏检测：监听 `NSWorkspace` 全屏空间切换 → 面板自动隐藏/恢复
+- [ ] 展开时 `makeKey`（非激活键窗口，单键可捕获）而不 activate App（PRD §6.2 验证项 2 的实现基础）
+
+#### Frontend 状态机
+- [ ] `src/data/seed.ts`：5 篇硬编码作品，严格 v1.3 Schema（覆盖 poem+prose、含 `stanza_breaks` 与 `annotations` 样本，供 P3 前占位渲染）
+- [ ] `stores/useReaderMachine.ts`：四态 + 毫秒级计时器，状态切换严格清理定时器（防竞态泄漏）
+- [ ] `components/EdgeDot.tsx`：10×10 视觉墨点（本阶段纯 CSS 圆点，手绘形态 P3）+ 20×44 热区
+- [ ] 悬停意图判定：鼠标轨迹速度向量，过滤平行于边缘的高速移动（滚动条拖拽误触）
+- [ ] `components/ReadingCard.tsx` 基础版：静态 340px、宋体正文、元信息行
+- [ ] 16px 离场缓冲带命中检测 + GRACE_EXIT 250ms 内返回取消收起
+- [ ] `styles/tokens.css` 全量移植（对照 `docs/demo.html` :root）
+
+#### 技术验证（PRD §6.2，产出记录进本文件末尾「验证记录」）
+- [ ] 验证 1：单一固定包络 + 局部动态穿透方案下帧率表现（对比双窗口方案，记录结论）
+- [ ] 验证 2：非激活面板下滚轮滚动、原生文本选择、`Cmd+C`、单键捕获可靠性
+- [ ] 验证 3（部分）：原生全屏状态监听（多屏 DPI 留待 P5 完成项）
+
+### Definition of Done
+- [ ] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
+- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占
+- [ ] 原生全屏 App（Safari 全屏）下微点自动隐藏，退出全屏恢复
+- [ ] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
+- [ ] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
+
+---
+
+## Phase 2 — 数据基座：ETL 流水线与本地 SQLite
+
+*目标：应用从真实策展语料读取内容；每日推荐自然日轮换、三体裁均衡；首批 60 篇入库并通过全量 Zod 校验。*
+*依赖：Phase 1*
+*工作量：2–3 会话（含语料策展内容工作）*
+
+### What's New
+- 真实语料替代硬编码 seed；有限队列浏览（键盘 ←/→ 切换，手势留 P4）
+- 未读主推荐时微点朱砂细外圈静态提示；队尾轻量结束语
+- `scripts/validate-and-build-db.ts` 六道清洗工序流水线
+
+### Database Changes
+- 建表 `works` / `user_work_state` / `daily_queue`（SQL 按 DATA.md §5 原样执行）
+
+### IPC（Tauri commands）
+- `get_today_queue()` → 今日 5 篇队列
+- `get_work(id)` → 作品全文
+- `get_work_state(id)` → 用户状态（本阶段只读）
+- `mark_main_pick_viewed(date_key)` → 清除未读提示
+
+### Task Checklist
+
+#### ETL 流水线（scripts/）
+- [ ] `scripts/raw-corpus/` 目录：`poem/ prose/ story/` 子目录 + 配比 README
+- [ ] 首批 60 篇策展源文件（比例缩放 DATA.md §7 配比：Tier S 22 = 绝句 12 / 小令 6 / 清言 4；Tier M 22 = 律词 10 / 山水小品 8 / 现代短章 4；Tier L 16 = 叙事散文 6 / 世界短篇 5 / 志怪 5）
+- [ ] Zod `WorkCorpusSchema` 全量落地（DATA.md §6 原样移植：stanza_breaks 边界断言、注疏 `occurrence` 锚点断言、释义硬门禁 `min(2).max(48)`——A3 决议，以 Zod 为准）
+- [ ] 工序 1：五言/七言「一联一行」→「一句一行」拆分（按逗号/句号/问号切）
+- [ ] 工序 2：OpenCC-js + 古汉语保护词表（繁体底本为唯一信源；通假字自动标记生成待审词条）
+- [ ] 工序 3：剔除 `□` 残卷、剥离 `①②③` 角标与「（一作“某”）」夹注、古人眉批分离至 `postscript`
+- [ ] 工序 4：词牌→`title`、词题→`subtitle`、题记小序→`preface` 归一化
+- [ ] 工序 5：注疏浓缩至 15–48 字（硬门禁 `max(48)`）+ 独立 `phonetic` 提取（LLM 批处理 + 人工复核清单输出）
+- [ ] 工序 6：总字数 >2500 剔除；段首全角空格/直引号/破折号/省略号规整
+- [ ] `_computed` 预计算：char_count → layout_tier → target_width_px；content_hash（title+author+paragraphs 规范化哈希）
+- [ ] `better-sqlite3` 生成 `corner_read.db` 并复制到 `src-tauri/resources/`
+- [ ] 任意断言失败即 `process.exit(1)` 阻断构建；`pnpm build:db` 脚本注册
+
+#### Rust 数据层（db.rs）
+- [ ] `rusqlite`（bundled）连接；启动时资源库搬运至 `app_data_dir`
+- [ ] 升级迁移：works 汇总 hash 变化 → 重建静态表、保留 `user_work_state`、不匹配 `saved_content_hash` 重置 scroll
+- [ ] 每日队列生成：`date_key` 确定性种子抽样、三体裁均衡轮换（主推荐 poem→prose→story 循环）、近 14 日不重复
+- [ ] 注册 4 个 IPC 命令；错误走 `Result<T, String>` 统一前端提示
+
+#### Frontend
+- [ ] 移除 `seed.ts`，数据经 IPC 接入 Zustand（`invoke` 封装）
+- [ ] 队列状态：当前 index、`←/→` 键盘切换（手势 P4）、队尾结束语（`--cr-ink-muted`）
+- [ ] 未读主推荐朱砂细外圈渲染 + 阅后调用 `mark_main_pick_viewed` 清除
+
+#### Testing
+- [ ] ETL 单测：工序 1 拆行（五言/七言样本）、工序 2 保护词表转换、工序 3 剥离正则
+- [ ] 修改系统日期模拟 3 天 → 队列轮换、不重复、体裁均衡
+
+### Definition of Done
+- [ ] `pnpm build:db` 全绿，60 篇入库，0 校验错误
+- [ ] 日期模拟 3 天队列轮换验证通过
+- [ ] 收起再展开，主推荐未读提示状态正确流转
+- [ ] `git commit -m "Phase 2 complete: ETL 数据基座与每日推荐"`
+
+---
+
+## Phase 3 — 三档排印自适应与 `@looseleaf` 墨迹体系
+
+*目标：三档容器按预计算档位自适应呈现；v1.3 Schema 全字段渲染（preface/分阕/尾评/注疏）；手绘墨框视觉体系落地，展开/滚动期间零 Reflow、零随机抖动。*
+*依赖：Phase 2（需真实差异语料验证三档）*
+*工作量：2–3 会话*
+
+### What's New
+- Tier S 完全包裹 / Tier M 单屏优先 / Tier L `380px` 内部连续滚动
+- preface 朱砂竖线小序、`stanza_breaks` 星标留白、postscript 暖纸底块、subtitle/translator 元信息
+- 全区域注疏（title/preface/body）+ 手绘朱砂虚线 + 180px 深墨气泡 + 等宽注音
+- `@looseleaf` 墨迹引擎（`lib/ink`）入库 + ReadingCard 双轨墨框 + PINNED 副笔触染色基础
+
+### Task Checklist
+
+#### 墨迹引擎（@looseleaf 集成，源码入库）
+- [ ] `components.json` 注册 registry：`"registries": { "@looseleaf": "https://kevintngo.github.io/looseleaf/r/{name}.json" }`
+- [ ] `npx shadcn@latest add @looseleaf/tooltip`——组件与墨迹引擎以源码落入 `components/ui/` 与 `lib/ink/`（非 npm 依赖，无运行时更新）
+- [ ] App 根包裹 `InkProvider`（`@/lib/ink/react`）
+- [ ] **`--ll-*` 覆写守护**：单组件安装会「总是写入」非色彩 Looseleaf Token——每次安装/重装后，必须把 DESIGN §5 调校值（seed 42 / 笔宽 1.25 / 笔压 1.25 / 曲率 1.6 / 主线不透明度 0.55）覆写回 `tokens.css`；加一条快照单测或 CI 检查防回退
+- [ ] 基于入库的 `lib/ink` 引擎编写自定义 recipes（`lib/ink/recipes/`）：双轨矩形外框、右上折角、分割线、注疏虚线下划线、朱砂微星标、「藏書」印章
+- [ ] 确定性保证：同 seed 同尺寸输出位一致（快照单测）；档位切换时仅重映射 `viewBox`，严禁重新随机生成
+- [ ] SVG `<svg aria-hidden="true">` + `pointer-events: none` 绝对定位于真实 DOM 下方
+
+#### 排版
+- [ ] 三档容器组件化：按 `works.layout_tier` 映射宽/字号/行高/内边距/高度策略
+- [ ] Kevin Sans 自托管：字体文件入 `src/assets/fonts/`（离线 App 禁止 CDN `@import`），`--cr-font-hand` 生效；核对源仓库字体授权（A2 决议）
+- [ ] Auto-Hug：Tier S 高度 = 内容自然高度；Tier M 优先单屏、超限滚动；Tier L `min(440, 可用视口高)`
+- [ ] 展开动画前预计算并锁定行宽：220ms 动画期间宽度固定，严禁逐帧文本 Reflow
+- [ ] preface：`--cr-ink-secondary` 缩进排印 + 左侧 2px 朱砂竖线
+- [ ] `stanza_breaks`：命中段落下方 14px 留白 + 朱砂微星标
+- [ ] postscript：`--cr-bg-paper-hover` 暖纸底块
+- [ ] 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；长文滚动时元信息粘性置顶
+- [ ] 切篇高度自适应过渡 200ms `cubic-bezier(0.25,1,0.5,1)`
+
+#### 注疏
+- [ ] `AnnotatedText.tsx`：词组锚定（含 occurrence 第 N 次匹配、title/preface/body 三 target）+ 手绘虚线下划线
+- [ ] 气泡：Radix Tooltip 定制——`onOpenAutoFocus/onCloseAutoFocus` preventDefault（DESIGN §6.3 守则 1）、`collisionPadding=12`、`delayDuration=80`、max-w 180px、深墨底 + 手绘浅纸内框
+- [ ] 气泡头部 `--cr-font-meta` 等宽渲染「词条 · phonetic」（朱砂色），下方释义
+
+#### 滚动
+- [ ] scroll-area：3px 隐形滚动条（滚动时浮现浅墨滑块），overlay 方式绝不占用正文布局宽度（防折行重排）
+- [ ] 滚动实时进度按作品 ID 暂存内存（持久化写入在 P4）
+
+#### Testing
+- [ ] 5 类样本实测：绝句(S) / 小令(S+分阕) / 律诗(M) / 《水调歌头》(M+preface+postscript+title 注疏) / 志怪短篇(L)
+- [ ] DevTools Performance：220ms 展开与滚动期间零 layout thrash、零 SVG 重生成
+- [ ] 悬停气泡时在外部 IDE 打字验证不抢焦
+
+### Definition of Done
+- DESIGN §7 验收清单「排版与三档自适应」「Looseleaf 墨迹确定性与零重排」两组条目全过
+- [ ] `git commit -m "Phase 3 complete: 三档排印与墨迹体系"`
+
+---
+
+## Phase 4 — 手势、钉住、收藏与进度持久化
+
+*目标：FR-04/05/06 全量落地——切篇手势零冲突、钉住可靠、收藏与滚动进度跨会话保留。*
+*依赖：Phase 3*
+*工作量：1–2 会话*
+
+### What's New
+- 切篇：触控板双指横滑 / 元信息区与卡片边距水平拖拽（>55px 且 |ΔX| ≥ 1.4|ΔY|）/ `←→/J/K`
+- 钉住：右上角手绘折角 + `P` 键（PINNED 态副笔触染朱砂）；`Esc` 立即收起
+- 收藏：`S` 键 + 朱砂「藏書」印章闪现动效
+- 进度：`scroll_top_px` 实时保存 + 重开同作品自动恢复
+- 微点沿边缘拖拽定位并持久化（FR-01 后半）；左右贴边镜像展开
+
+### IPC
+- `set_favorite(work_id, bool)`
+- `save_scroll_progress(work_id, scroll_top_px, read_completed?)`
+
+### Task Checklist
+
+#### 手势（@use-gesture/react）
+- [ ] 元信息区/卡片边距水平拖拽：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇（200ms 高度过渡）、未达回弹
+- [ ] 正文区手势隔离：正文 pointer 事件 100% 优先原生文本选区，选字期间挂起卡片拖拽
+- [ ] 触控板双指横滑：wheel `deltaX` 阈值判定（与垂直滚动严格区分——垂直只滚正文）
+- [ ] 单键捕获：展开/钉住态面板 `makeKey`（P1 已验证）下监听 `P/S/F/Esc/J/K/←/→`；无输入冲突时才生效
+
+#### 钉住与状态机补全
+- [ ] PINNED 态：折角点击/`P` 切换；副笔触平滑过渡为朱砂；GRACE_EXIT 对 PINNED 不生效
+- [ ] `Esc` 层级链：聚焦模式 → 退聚焦（P5 接入）→ 取消钉住 → 立即收起
+
+#### 收藏与进度
+- [ ] `S` 收藏切换 + 手绘朱砂「藏書」印章动效（闪现淡出）
+- [ ] scroll 监听 debounce ~150ms → `save_scroll_progress`；展开时恢复 `scroll_top_px`
+- [ ] `saved_content_hash` 与 `works.content_hash` 不匹配 → 安全重置进度
+- [ ] 滚动触底判定 `read_completed`
+- [ ] 微点拖拽：沿边缘上下拖拽 → 百分比位置持久化（`tauri-plugin-store`）；左右贴边切换时展开原点镜像（left/right center）
+
+#### Testing
+- [ ] 手势矩阵：正文拖拽选字绝不误切篇、不私自改写剪贴板（选字后 Cmd+C 内容比对）；边距拖拽、双指横滑、快捷键切篇全部顺畅
+- [ ] 重启 App：收藏、滚动位置、微点位置全部保留
+
+### Definition of Done
+- DESIGN §7「手势零冲突」「状态与闭环」两组条目全过
+- [ ] `git commit -m "Phase 4 complete: 手势/钉住/收藏/进度持久化"`
+
+---
+
+## Phase 5 — 系统集成：菜单、聚焦、多屏与全屏
+
+*目标：FR-07/08/09/10 落地——菜单栏与原生右键菜单、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
+*依赖：Phase 4*
+*工作量：2 会话*
+
+### What's New
+- 系统菜单栏图标 + 微点/卡片原生 NSMenu 右键菜单（严禁 HTML ContextMenu）
+- `F` 视觉聚焦模式：轻/深度暗化遮罩，100% 鼠标穿透，点击外部退出
+- 多屏热插拔、DPI 切换、分辨率变化自动重算；拔除显示器回退主屏安全区
+- 首次使用手势提示条；无 Dock 图标（LSUIElement）
+
+### IPC
+- `show_context_menu(kind, x, y)`（前端右键 → Rust 原生菜单）
+- `get_settings / set_settings`（字号/贴边/聚焦深度/手绘模式，tauri-plugin-store）
+
+### Task Checklist
+
+#### 菜单与托盘（menu.rs）
+- [ ] Tauri v2 `TrayIconBuilder` + `Menu`：藏书册入口、已收藏、历史、字号（紧凑/标准/舒展）、左右贴边切换、手势说明、退出
+- [ ] 微点/卡片空白处右键 → Rust `tauri::menu` 唤出原生 NSMenu（含坐标换算）
+- [ ] Info.plist：`LSUIElement = true`（菜单栏常驻、无 Dock 图标）
+
+#### 聚焦遮罩窗
+- [ ] 独立全屏透明窗口：轻 `8–12%` / 深 `16–20%` 暗化；全程 `set_ignore_cursor_events(true)`
+- [ ] `F` 切换；Rust 侧 `NSEvent` 全局鼠标监听，点击卡片外部自动退出聚焦
+- [ ] 遮罩跨窗口层级验证（在 NSPanel 之下、桌面之上）
+
+#### 多屏与全屏（panel.rs 扩展）
+- [ ] `NSScreen` 变化通知：热插拔/分辨率/DPI → 重算微点绝对坐标与展开安全区
+- [ ] 显示器拔除 → 回退主屏安全区；自动避让菜单栏与 Dock
+- [ ] 全屏检测完善：多 Spaces、Stage Manager 场景
+
+#### 首次引导（FR-10）
+- [ ] 首次展开底部低对比度手势提示条（`--cr-ink-muted`），自动淡出；store flag 一次性；菜单可重看
+- [ ] 系统偏好「减少动态效果」→ 全部动效降级为淡入淡出
+
+### Definition of Done
+- [ ] 聚焦遮罩 100% 穿透（点击穿透至桌面/其他 App 可交互）
+- [ ] 拔外接显示器后微点回主屏、坐标正确；全屏 App 下自动隐藏
+- [ ] 右键菜单为原生毛玻璃 NSMenu（非 HTML）
+- [ ] `git commit -m "Phase 5 complete: 菜单/聚焦/多屏系统集成"`
+
+---
+
+## Phase 6 — 藏书册二级面板与设置生效
+
+*目标：菜单唤出「藏书册与阅读足迹」二级窗口——收藏列表、阅读进度、快捷键速查三 Tab + 毫秒级本地检索；全部设置项即时生效。*
+*依赖：Phase 5*
+*工作量：1–2 会话*
+
+### What's New
+- `@looseleaf/dialog` 二级窗口（常规可激活窗口，允许正常焦点——不影响主微窗零抢焦）
+- `@looseleaf/tabs`（朱砂运笔下划线显影）+ `@looseleaf/command`（检索栏）
+- 设置生效闭环：字号缩放动态重算布局、贴边切换、Sketch/Calm 墨迹密度
+
+### IPC
+- `list_favorites()`、`list_history()`（含进度与时间）
+- `search_works(query)`（标题/词题/作者/朝代，120 行级 LIKE 足够毫秒响应，不引入 FTS）
+- `get_settings` / `set_settings`（若 P5 未完成则在此完成）
+
+### Task Checklist
+
+#### 二级窗口与组件
+- [ ] LibraryDialog 独立 WebView 窗口（普通窗口样式、居中弹出）；仅从菜单栏/右键菜单唤出
+- [ ] `npx shadcn@latest add @looseleaf/dialog @looseleaf/tabs @looseleaf/command`（源码入库；安装后执行 P3 的 `--ll-*` 覆写守护复核 Token）
+- [ ] Tab 激活态：预绘制下划线 `stroke-dashoffset` 运笔显影 200ms（零重排，DESIGN §6.1 原则 4）
+- [ ] 检索过滤：防抖 150ms + LIKE 查询；空态/无结果文案
+
+#### 功能接线
+- [ ] 收藏 Tab：作品卡片（标题/作者/进度）点击 → 关闭弹窗并主窗展开该作品（Tauri `emit` 跨窗口事件）
+- [ ] 历史 Tab：按 `last_opened_at` 倒序，展示阅读进度与完成态
+- [ ] 快捷键速查 Tab：静态内容（对齐 DESIGN §4.2 表格）
+- [ ] 设置生效：字号 scale（紧凑 -1px / 标准 0 / 舒展 +1.5px，重算三档布局）；左右贴边即时切换；Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）
+
+### Definition of Done
+- [ ] 菜单栏/右键菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅
+- [ ] 检索响应 < 50ms；设置改动即时反映到主微窗
+- [ ] FR-07 完整闭环；主阅读卡片仍维持 Zero-Chrome
+- [ ] `git commit -m "Phase 6 complete: 藏书册二级面板"`
+
+---
+
+## Phase 7 — 语料补全、打磨与发布
+
+*目标：语料扩至 120 篇全量配比；性能与可访问性终检；DMG 打包发布。*
+*依赖：Phase 6（语料内容工作可与 P4–P6 并行推进）*
+*工作量：1–2 会话（代码）+ 语料内容并行轨道*
+
+### What's New
+- 120 篇全量策展库（Tier S 45 / M 45 / L 30，按 DATA.md §7 配比补全）
+- Retina 渲染校准、待机资源终检、应用图标、DMG 分发包
+
+### Task Checklist
+
+#### 语料（可与 P4–P6 并行）
+- [ ] 60 → 120 篇补全：S +23（绝句+13 / 小令+4 / 清言+6）、M +23（律词+10 / 山水+7 / 现代+6）、L +14（叙事散文+6 / 世界短篇+5 / 志怪+3）
+- [ ] 全量通过 Zod 校验与锚点断言；`rights_status` / `translator` / `source_reference` 合规抽查（DATA.md §2）
+
+#### 打磨
+- [ ] 墨迹细节终调：未读朱砂外圈手绘形态、印章动效曲线、折角翻起手感
+- [ ] 性能 profile：待机 CPU < 1%、内存 < 80MB；展开动画 60fps
+- [ ] Reduced Motion / Retina / 字号缩放三重可访问性终检（PRD §6.1）
+
+#### 发布
+- [ ] 应用图标（手绘墨滴风）+ Info.plist 版本号 + `tauri.conf.json` bundle 配置
+- [ ] `pnpm tauri build` → DMG + **ad-hoc 签名**（A6 决议：不做 Developer ID 签名与公证）
+- [ ] DESIGN §7 统一验收清单逐项勾选归档；README（含截图、手势说明与 Gatekeeper 首启「右键→打开」指引）
+- [ ] 最终 `git commit -m "Phase 7 complete: 120 篇语料与 v1.0 发布"`
+
+### Definition of Done
+- [ ] DESIGN §7 全部条目通过
+- [ ] 干净 macOS 环境安装 DMG 并完整走通核心旅程（悬停→读→收藏→进度恢复→钉住→聚焦）
+- [ ] 120 篇 0 校验错误
+
+---
+
+## 5. 明确不做（v1，防范围蔓延）
+
+- 实时协同/多用户/云同步 —— 本地优先是产品原则
+- AI 解读/问答、TTS 朗读 —— P2 之后另行立项
+- 网页剪藏、EPUB/PDF 通用导入 —— 与「策展级合规语料」定位冲突
+- 打卡/签到/积分/阅读时长统计 —— 违背「Respectful Exit」
+- 无限信息流/自动连播 —— 有限队列即终点
+- Windows/Linux 移植 —— macOS（WKWebView + NSPanel）优先，架构预留但不实现
+- 键盘/活动窗口监控 —— 隐私红线
+
+## 6. IPC Surface Map（全量）
+
+| 命令 | 阶段 | 写/读 | 用途 |
+|---|---|---|---|
+| `get_today_queue()` | P2 | 读 | 今日推荐队列（5 篇） |
+| `get_work(id)` | P2 | 读 | 作品全文 |
+| `get_work_state(id)` | P2 | 读 | 收藏/进度状态 |
+| `mark_main_pick_viewed(date_key)` | P2 | 写 | 清除未读提示 |
+| `set_favorite(work_id, bool)` | P4 | 写 | 收藏切换 |
+| `save_scroll_progress(work_id, scroll_top_px, completed?)` | P4 | 写 | 进度保存 |
+| `show_context_menu(kind, x, y)` | P5 | — | 原生右键菜单 |
+| `get_settings` / `set_settings` | P5 | 读写 | 偏好持久化 |
+| `list_favorites()` / `list_history()` | P6 | 读 | 藏书册列表 |
+| `search_works(query)` | P6 | 读 | 本地检索 |
+| （事件）`open_work_in_panel` | P6 | emit | 弹窗 → 主窗展开 |
+| （事件）fullscreen-changed / monitor-changed | P1/P5 | emit | 系统环境感知 |
+
+## 7. 假设与待决问题
+
+### 已决议（操作者确认，2026-11-05）
+
+- **A1 `@looseleaf` = `kevintngo/looseleaf`（已核验）**：React + Tailwind v4 + Radix 手绘组件库，以 **shadcn registry** 分发（非 npm 包）。安装方式：`components.json` 注册 `"@looseleaf": "https://kevintngo.github.io/looseleaf/r/{name}.json"` 后 `npx shadcn@latest add @looseleaf/<component>`；组件与墨迹引擎（`lib/ink/`，含 `InkProvider`）以**源码落入仓库**，无运行时依赖。**策略：仅按 DESIGN §6.2 白名单单组件安装（保留自有 `--cr-*` 色彩 Token）；严禁整体安装 `@looseleaf/looseleaf`（会覆写全部色彩 Token）**。注意：单组件安装时非色彩 `--ll-*` Token 总会被重写，安装后须按 DESIGN §5 调校值覆写（已列入 P3/P6 任务）。
+- **A2 Kevin Sans 随 Looseleaf 主题分发**：官方手工加载入口 `https://kevintngo.github.io/looseleaf/fonts/kevin-sans.css`；本地离线 App 必须自托管字体文件（P3 任务），并核对源仓库字体授权。
+- **A3 释义字数门禁 = `max(48)`**：以 DATA.md Zod 契约为准（硬门禁 `min(2).max(48)`）；PRD/DESIGN/DATA 行文上限已同步为 48，15 字为策展指引下限。
+- **A6 发布签名 = ad-hoc**：不做 Developer ID 签名与公证；README 写明 Gatekeeper 首启「右键→打开」。
+
+### 待决（执行到对应阶段前确认）
+
+- **A4 `tauri-nspanel` v2 兼容性**：P1 第一个任务即验证其与当前 Tauri v2 版本兼容；不可用则降级方案为 `objc2-app-kit` 直接封装 NSPanel（PRD §6.2 验证项 1 本就要求对比验证）。
+- **A5 LLM 注疏浓缩流程**（ETL 工序 5）：批处理脚本调用的模型/密钥由操作者提供，人工复核清单输出后确认入库。P2 执行前确认可用性。
+- **A7 队列长度 = 每日 5 篇**：按 DATA.md `daily_queue` 注释（`0` 主推荐 + `1~4` 后续）执行。
+
+## 8. 验证记录（技术尖峰结论，P1 填写）
+
+- 验证 1（窗口架构）：_待填_
+- 验证 2（事件优先级）：_待填_
+- 验证 3（系统环境感知）：_待填_

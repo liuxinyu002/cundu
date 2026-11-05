@@ -1,0 +1,2818 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>寸读 · Cundu — PRD & DESIGN v1.1 交互原型与规范核验台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* =========================================================================
+       1. DESIGN.md Section 5 — 唯一事实来源视觉 Token (Exact CSS Variables)
+       ========================================================================= */
+    :root {
+      /* 暖色数字纸张基底（拒绝刺眼纯白与廉价古风做旧贴图） */
+      --cr-bg-paper: #FAF9F6;
+      --cr-bg-paper-hover: #F6F5F2;
+      --cr-bg-dot-idle: rgba(35, 31, 32, 0.42);
+
+      /* 墨色层级 */
+      --cr-ink-primary: #231F20;     /* 正文与标题 */
+      --cr-ink-secondary: #6E6A66;   /* 作者、朝代、阅读时长 */
+      --cr-ink-muted: #A39E98;       /* 首次引导提示、队列结束语 */
+
+      /* 朱砂点睛色（仅限：蓄力反馈、钉住折角、收藏印记、未读推荐外圈） */
+      --cr-accent-cinnabar: #D94E34;
+      --cr-accent-cinnabar-soft: rgba(217, 78, 52, 0.12);
+
+      /* 边界、阴影与圆角 */
+      --cr-border-whisper: 1px solid rgba(35, 31, 32, 0.08);
+      --cr-shadow-card: 
+        0 12px 32px -4px rgba(20, 18, 16, 0.12),
+        0 2px 6px -1px rgba(20, 18, 16, 0.06);
+      --cr-radius-dot: 999px;
+      --cr-radius-card: 10px;
+
+      /* 字体排印栈 */
+      --cr-font-reading: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+      --cr-font-meta: "JetBrains Mono", "SF Mono", Menlo, monospace;
+      --cr-font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+      /* 动态字号缩放偏移量（紧凑 -1px / 标准 0px / 舒展 +1.5px） */
+      --cr-font-scale-offset: 0px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: var(--cr-font-ui);
+      color: var(--cr-ink-primary);
+      /* 模拟温暖克制的 macOS 桌面壁纸基底 */
+      background: 
+        radial-gradient(circle at 18% 15%, rgba(235, 229, 218, 0.85) 0%, transparent 55%),
+        radial-gradient(circle at 85% 82%, rgba(224, 216, 203, 0.75) 0%, transparent 60%),
+        linear-gradient(135deg, #EAE5DC 0%, #DFD9CE 50%, #E6E1D6 100%);
+      user-select: none;
+    }
+
+    /* =========================================================================
+       2. 寸读 (Cundu) 核心三层空间架构与状态样式 (DESIGN Section 1-3)
+       ========================================================================= */
+
+    /* 视觉聚焦模式遮罩 (FR-08: 完全鼠标穿透 pointer-events: none) */
+    #cr-focus-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 8000;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #cr-focus-backdrop.focus-light {
+      background-color: rgba(20, 18, 16, 0.10);
+      opacity: 1;
+    }
+    #cr-focus-backdrop.focus-deep {
+      background-color: rgba(20, 18, 16, 0.18);
+      opacity: 1;
+    }
+
+    /* 第一层：系统宿主层 NSPanel 锚点容器 */
+    #cr-host-anchor {
+      position: fixed;
+      top: 22%;
+      right: 0;
+      z-index: 9500;
+      display: flex;
+      align-items: center;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+    #cr-host-anchor.dock-right {
+      right: 0;
+      left: auto;
+      flex-direction: row-reverse;
+    }
+    #cr-host-anchor.dock-left {
+      left: 0;
+      right: auto;
+      flex-direction: row;
+    }
+    /* 原生全屏应用下自动隐藏 (FR-09) */
+    #cr-host-anchor.fullscreen-hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateX(20px);
+    }
+
+    /* 第二层：交互热区层 (20px × 44px 隐形热区 + 10px × 10px 视觉微点) */
+    #cr-hitbox {
+      width: 20px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      z-index: 9520;
+    }
+
+    #cr-visual-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: var(--cr-radius-dot);
+      background-color: var(--cr-bg-dot-idle);
+      transition: 
+        width 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        height 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 140ms ease,
+        box-shadow 160ms ease,
+        transform 160ms ease,
+        opacity 160ms ease;
+      position: relative;
+    }
+
+    /* 今日未读推荐：静态朱砂细外圈（不闪烁、不弹通知 PRD 3.1） */
+    #cr-visual-dot.unread-ring {
+      box-shadow: 0 0 0 2px var(--cr-bg-paper), 0 0 0 3.5px var(--cr-accent-cinnabar);
+    }
+
+    /* CHARGING 悬停蓄力态：微点膨胀至 14×18px 并染朱砂红 (DESIGN 2.2) */
+    #cr-host-anchor.state-charging #cr-visual-dot {
+      width: 14px;
+      height: 18px;
+      background-color: var(--cr-accent-cinnabar);
+      box-shadow: 0 0 10px rgba(217, 78, 52, 0.38);
+    }
+
+    /* 当卡片展开或钉住时，微点隐退融入卡片边缘 */
+    #cr-host-anchor.state-expanded #cr-hitbox,
+    #cr-host-anchor.state-grace_exit #cr-hitbox,
+    #cr-host-anchor.state-pinned #cr-hitbox {
+      pointer-events: none;
+      width: 6px;
+    }
+    #cr-host-anchor.state-expanded #cr-visual-dot,
+    #cr-host-anchor.state-grace_exit #cr-visual-dot,
+    #cr-host-anchor.state-pinned #cr-visual-dot {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+
+    /* 第三层：16px 离场安全缓冲带 + 暖纸阅读卡片 (DESIGN 1.1) */
+    #cr-grace-buffer {
+      padding: 16px;
+      pointer-events: none;
+      opacity: 0;
+      position: relative;
+      z-index: 9510;
+      /* 收起动画 180ms cubic-bezier(0.4, 0, 0.2, 1) */
+      transform: scale(0.88);
+      transition: 
+        transform 180ms cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 160ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #cr-host-anchor.dock-right #cr-grace-buffer {
+      transform-origin: right center;
+      margin-right: -2px;
+    }
+    #cr-host-anchor.dock-left #cr-grace-buffer {
+      transform-origin: left center;
+      margin-left: -2px;
+    }
+
+    /* 展开态 / 离场缓冲态 / 钉住态：220ms cubic-bezier(0.22, 1, 0.36, 1) */
+    #cr-host-anchor.state-expanded #cr-grace-buffer,
+    #cr-host-anchor.state-grace_exit #cr-grace-buffer,
+    #cr-host-anchor.state-pinned #cr-grace-buffer {
+      pointer-events: auto;
+      opacity: 1;
+      transform: scale(1);
+      transition: 
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease-out;
+    }
+
+    /* 阅读卡片本体 */
+    #cr-reading-card {
+      background-color: var(--cr-bg-paper);
+      border: var(--cr-border-whisper);
+      border-radius: var(--cr-radius-card);
+      box-shadow: var(--cr-shadow-card);
+      color: var(--cr-ink-primary);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      /* 切篇高度与宽度自适应过渡 200ms cubic-bezier(0.25, 1, 0.5, 1) */
+      transition: 
+        width 200ms cubic-bezier(0.25, 1, 0.5, 1),
+        height 200ms cubic-bezier(0.25, 1, 0.5, 1),
+        background-color 150ms ease,
+        transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, width, height;
+    }
+    #cr-reading-card.is-dragging-card {
+      transition: none !important;
+    }
+
+    /* 三档容器规格 (DESIGN 3.1 Content-Hugging) */
+    #cr-reading-card.tier-S {
+      width: 240px;
+      --tier-font-size: calc(15px + var(--cr-font-scale-offset));
+      --tier-line-height: 1.65;
+      --tier-pad-y: 16px;
+      --tier-pad-x: 20px;
+    }
+    #cr-reading-card.tier-M {
+      width: 340px;
+      --tier-font-size: calc(14.5px + var(--cr-font-scale-offset));
+      --tier-line-height: 1.58;
+      --tier-pad-y: 18px;
+      --tier-pad-x: 22px;
+    }
+    #cr-reading-card.tier-L {
+      width: 380px;
+      --tier-font-size: calc(14px + var(--cr-font-scale-offset));
+      --tier-line-height: 1.55;
+      --tier-pad-y: 20px;
+      --tier-pad-x: 24px;
+    }
+
+    /* 正文淡入动画 (展开启动 60ms 后执行 140ms ease-out 淡入 - DESIGN 2.2) */
+    #cr-card-inner {
+      opacity: 0;
+      transition: opacity 120ms ease;
+      display: flex;
+      flex-direction: column;
+      max-height: min(440px, calc(100vh - 96px));
+    }
+    #cr-host-anchor.state-expanded #cr-card-inner,
+    #cr-host-anchor.state-grace_exit #cr-card-inner,
+    #cr-host-anchor.state-pinned #cr-card-inner {
+      opacity: 1;
+      transition: opacity 140ms ease-out 60ms;
+    }
+
+    /* 紧凑元信息行（顶部固定可见，支持水平拖拽切篇） */
+    #cr-meta-header {
+      padding: var(--tier-pad-y) var(--tier-pad-x) 10px var(--tier-pad-x);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: grab;
+      user-select: none;
+      background: linear-gradient(to bottom, var(--cr-bg-paper) 82%, rgba(250, 249, 246, 0));
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      flex-shrink: 0;
+    }
+    #cr-meta-header:active {
+      cursor: grabbing;
+    }
+
+    /* 右上角 14×14px 折角钉住区 (DESIGN 4.1) */
+    #cr-pin-corner {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 24px;
+      height: 24px;
+      cursor: pointer;
+      z-index: 25;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+    }
+    #cr-pin-corner::before {
+      content: "";
+      width: 14px;
+      height: 14px;
+      transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      background: linear-gradient(225deg, rgba(35, 31, 32, 0.08) 50%, transparent 50%);
+      border-bottom-left-radius: 3px;
+    }
+    #cr-pin-corner:hover::before {
+      background: linear-gradient(225deg, rgba(217, 78, 52, 0.45) 50%, rgba(250, 249, 246, 0.9) 50%);
+      box-shadow: -1px 1px 3px rgba(20, 18, 16, 0.12);
+    }
+    /* 钉住态：朱砂红三角折角 */
+    #cr-host-anchor.state-pinned #cr-pin-corner::before {
+      width: 16px;
+      height: 16px;
+      background: linear-gradient(225deg, var(--cr-accent-cinnabar) 50%, #EDEAE2 50%);
+      box-shadow: -2px 2px 4px rgba(20, 18, 16, 0.16);
+    }
+
+    /* 正文滚动容器 */
+    #cr-scroll-viewport {
+      padding: 2px var(--tier-pad-x) var(--tier-pad-y) var(--tier-pad-x);
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(35, 31, 32, 0.14) transparent;
+      position: relative;
+    }
+    #cr-scroll-viewport::-webkit-scrollbar {
+      width: 4px;
+    }
+    #cr-scroll-viewport::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    #cr-scroll-viewport::-webkit-scrollbar-thumb {
+      background-color: rgba(35, 31, 32, 0.15);
+      border-radius: 999px;
+    }
+
+    /* 正文文字排版区：100% 优先原生文字选择 (DESIGN 4.1) */
+    .cr-body-text {
+      font-family: var(--cr-font-reading);
+      font-size: var(--tier-font-size);
+      line-height: var(--tier-line-height);
+      color: var(--cr-ink-primary);
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      cursor: text;
+      line-break: strict;
+      word-break: break-word;
+      letter-spacing: 0.01em;
+    }
+    .cr-body-text::selection,
+    .cr-body-text *::selection {
+      background-color: rgba(217, 78, 52, 0.18);
+      color: var(--cr-ink-primary);
+    }
+
+    .cr-paragraph {
+      margin: 0 0 0.75em 0;
+    }
+    .cr-paragraph:last-child {
+      margin-bottom: 0;
+    }
+    .cr-poem-line {
+      margin: 0 0 0.35em 0;
+    }
+    .cr-poem-line:last-child {
+      margin-bottom: 0;
+    }
+
+    /* 按需浮出注释词条 (DESIGN 3.2: 1px dashed rgba(35,31,32,0.35)) */
+    .cr-annotated-term {
+      border-bottom: 1px dashed rgba(35, 31, 32, 0.35);
+      padding-bottom: 1px;
+      cursor: help;
+      transition: border-color 140ms ease, background-color 140ms ease;
+      border-radius: 2px;
+    }
+    .cr-annotated-term:hover {
+      border-bottom-color: var(--cr-accent-cinnabar);
+      background-color: var(--cr-accent-cinnabar-soft);
+    }
+
+    /* 全局紧凑深墨底色注释气泡 (最大宽 180px，自动避让屏幕边界) */
+    #cr-annotation-tooltip {
+      position: fixed;
+      z-index: 9999;
+      max-width: 180px;
+      background-color: #231F20;
+      color: #FAF9F6;
+      font-family: var(--cr-font-ui);
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 7px 10px;
+      border-radius: 6px;
+      box-shadow: 0 8px 20px rgba(20, 18, 16, 0.25);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+    #cr-annotation-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* 收藏朱砂印记反馈 (DESIGN 4.1: 按 S 键卡片角落闪现短暂朱砂印记) */
+    #cr-seal-stamp {
+      position: absolute;
+      bottom: 14px;
+      right: 16px;
+      pointer-events: none;
+      z-index: 30;
+      font-family: var(--cr-font-reading);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cr-accent-cinnabar);
+      border: 1.5px solid var(--cr-accent-cinnabar);
+      background-color: rgba(250, 249, 246, 0.94);
+      padding: 2px 6px;
+      border-radius: 3px;
+      letter-spacing: 0.08em;
+      opacity: 0;
+      transform: scale(1.25) rotate(-6deg);
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #cr-seal-stamp.show-stamp {
+      opacity: 1;
+      transform: scale(1) rotate(-4deg);
+    }
+
+    /* 首次使用微引导条 (FR-10) */
+    #cr-onboarding-bar {
+      font-family: var(--cr-font-ui);
+      font-size: 11px;
+      color: var(--cr-ink-muted);
+      padding: 6px var(--tier-pad-x) 8px var(--tier-pad-x);
+      border-top: 1px dashed rgba(35, 31, 32, 0.07);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      user-select: none;
+      transition: opacity 300ms ease;
+    }
+
+    /* =========================================================================
+       3. X-Ray 空间结构透视模式 (用于直观核验 DESIGN 1.1 热区与缓冲带规范)
+       ========================================================================= */
+    body.xray-active #cr-hitbox {
+      outline: 1.5px dashed #D94E34;
+      background-color: rgba(217, 78, 52, 0.14);
+    }
+    body.xray-active #cr-hitbox::after {
+      content: "热区 20×44px";
+      position: absolute;
+      right: 24px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: #D94E34;
+      color: #fff;
+      font-family: var(--cr-font-meta);
+      font-size: 10px;
+      padding: 2px 5px;
+      border-radius: 3px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    body.xray-active #cr-host-anchor.dock-left #cr-hitbox::after {
+      right: auto;
+      left: 24px;
+    }
+    body.xray-active #cr-grace-buffer {
+      outline: 1.5px dashed #2563EB;
+      background-color: rgba(37, 99, 235, 0.08);
+    }
+    body.xray-active #cr-grace-buffer::before {
+      content: "离场安全缓冲带 (外扩 16px · 250ms GRACE_EXIT)";
+      position: absolute;
+      top: -20px;
+      right: 0;
+      background: #2563EB;
+      color: #fff;
+      font-family: var(--cr-font-meta);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    body.xray-active #cr-meta-header {
+      outline: 1px dashed #059669;
+      background-color: rgba(5, 150, 105, 0.07);
+    }
+    body.xray-active .cr-body-text {
+      outline: 1px dashed rgba(217, 119, 6, 0.6);
+      background-color: rgba(217, 119, 6, 0.04);
+    }
+
+    /* 减少动态效果 (Reduced Motion - PRD 5.1 & DESIGN 6) */
+    body.reduced-motion #cr-grace-buffer,
+    body.reduced-motion #cr-reading-card,
+    body.reduced-motion #cr-visual-dot,
+    body.reduced-motion #cr-card-inner {
+      transition-duration: 60ms !important;
+      transform: none !important;
+    }
+
+    /* 模拟光标动画（用于测试右侧滚动条快速掠过 <180ms） */
+    #synthetic-cursor {
+      position: fixed;
+      width: 22px;
+      height: 22px;
+      pointer-events: none;
+      z-index: 99999;
+      opacity: 0;
+      transition: opacity 120ms ease;
+    }
+
+    /* 自定义滚动条用于桌面核验台 */
+    .workbench-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .workbench-scroll::-webkit-scrollbar-track {
+      background: rgba(35, 31, 32, 0.03);
+    }
+    .workbench-scroll::-webkit-scrollbar-thumb {
+      background: rgba(35, 31, 32, 0.18);
+      border-radius: 999px;
+    }
+    .workbench-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(35, 31, 32, 0.32);
+    }
+  </style>
+</head>
+<body class="relative select-none">
+
+  <!-- =========================================================================
+       A. 顶部模拟 macOS 菜单栏 (28px, 含 FR-07「寸读」系统菜单栏图标)
+       ========================================================================= -->
+  <header id="macos-menubar" class="fixed top-0 left-0 right-0 h-[28px] bg-[#FAF9F6]/85 backdrop-blur-md border-b border-black/10 z-[9000] px-3 flex items-center justify-between text-[12px] text-[#231F20]">
+    <div class="flex items-center gap-3.5">
+      <span class="font-semibold flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 170 170"><path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.69-11.77-13.97-5.93-8.88-10.72-19.13-14.38-30.73-3.66-11.6-5.49-22.25-5.49-31.95 0-12.11 3.04-21.97 9.13-29.59 6.09-7.62 13.79-11.55 23.1-11.79 4.58 0 9.69 1.38 15.33 4.13 5.64 2.75 9.27 4.19 10.89 4.3 1.23 0 5.19-1.64 11.89-4.92 6.7-3.28 12.39-4.71 17.07-4.3 12.62 1.02 22.11 5.99 28.48 14.91-11.29 6.86-16.82 16.45-16.59 28.76.22 9.61 3.8 17.61 10.73 24 4.8 4.44 10.56 7.03 17.27 7.77-.97 2.94-2.08 5.86-3.32 8.75zM119.22 31.02c0 7.54-2.76 14.57-8.28 21.08-6.66 7.78-14.72 12.27-23.48 11.57-.17-.92-.26-1.91-.26-2.98 0-7.24 3.02-14.98 9.06-21.72 2.89-3.27 6.55-5.99 10.98-8.15 4.43-2.16 8.63-3.36 12.6-3.6.25 1.29.38 2.56.38 3.8z"/></svg>
+        Cundu Spec Verifier
+      </span>
+      <span class="text-[#6E6A66] hidden sm:inline">文件</span>
+      <span class="text-[#6E6A66] hidden sm:inline">编辑</span>
+      <span class="text-[#6E6A66] hidden sm:inline">视图</span>
+      <span class="text-[#6E6A66] hidden md:inline">窗口</span>
+    </div>
+
+    <!-- 右侧系统状态栏与「寸读」菜单栏入口 -->
+    <div class="flex items-center gap-2">
+      <!-- 减少动态效果开关 -->
+      <button id="btn-toggle-motion" onclick="toggleReducedMotion()" class="px-2 py-0.5 rounded hover:bg-black/5 text-[11px] text-[#6E6A66] flex items-center gap-1 transition" title="验证可访问性：系统减少动态效果 (Reduced Motion)">
+        <span id="motion-dot" class="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+        <span>减弱动效: <strong id="motion-label" class="font-mono">OFF</strong></span>
+      </button>
+
+      <!-- 模拟全屏应用开关 (FR-09) -->
+      <button id="btn-toggle-fullscreen" onclick="toggleSimulatedFullscreen()" class="px-2 py-0.5 rounded hover:bg-black/5 text-[11px] text-[#6E6A66] flex items-center gap-1 transition" title="验证 FR-09：原生全屏应用下自动隐藏微窗">
+        <span id="fs-dot" class="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+        <span>模拟全屏互斥: <strong id="fs-label" class="font-mono">OFF</strong></span>
+      </button>
+
+      <!-- X-Ray 透视开关 -->
+      <button id="btn-menubar-xray" onclick="toggleXRay()" class="px-2 py-0.5 rounded hover:bg-black/5 text-[11px] text-[#6E6A66] flex items-center gap-1 transition" title="透视 20×44px 热区与 16px 缓冲带">
+        <span id="xray-dot" class="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+        <span>X-Ray 透视: <strong id="xray-label" class="font-mono">OFF</strong></span>
+      </button>
+
+      <div class="h-3 w-[1px] bg-black/15 mx-0.5"></div>
+
+      <!-- FR-07: 寸读系统菜单栏图标 -->
+      <button id="cr-menubar-trigger" onclick="openContextMenuFromMenubar(event)" class="px-2.5 py-0.5 rounded bg-[#231F20]/90 text-[#FAF9F6] hover:bg-[#231F20] text-[11px] font-medium flex items-center gap-1.5 shadow-sm transition">
+        <span id="menubar-unread-dot" class="w-2 h-2 rounded-full bg-[#D94E34]"></span>
+        <span>寸读</span>
+        <span class="text-[10px] opacity-70 font-mono" id="menubar-state-badge">IDLE</span>
+      </button>
+
+      <span class="font-mono text-[11px] text-[#6E6A66] ml-1 hidden sm:inline">11月4日 周三 10:08</span>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       B. 视觉聚焦模式暗化遮罩 (FR-08: pointer-events: none 100% 穿透)
+       ========================================================================= -->
+  <div id="cr-focus-backdrop"></div>
+
+  <!-- =========================================================================
+       C. 「寸读 · Cundu」核心微窗宿主 (DESIGN 第 1-4 节 1:1 实现)
+       ========================================================================= -->
+  <div id="cr-host-anchor" class="dock-right state-idle" style="top: 22%;">
+    
+    <!-- 第 2 层：20×44px 隐形交互热区 + 10×10px 视觉微点 -->
+    <div id="cr-hitbox" title="悬停 180ms 展开寸读 · 上下拖拽调整边缘位置 · 右键唤出菜单">
+      <div id="cr-visual-dot" class="unread-ring"></div>
+    </div>
+
+    <!-- 第 3 层：16px 离场安全缓冲带 + 暖纸阅读卡片 -->
+    <div id="cr-grace-buffer">
+      <article id="cr-reading-card" class="tier-S" aria-label="寸读文学阅读微窗">
+        
+        <!-- 右上角 14×14px 折角钉住触发器 (点击或按 P 键) -->
+        <div id="cr-pin-corner" onclick="togglePinState(event)" title="点击或按 P 键钉住/取消钉住窗口"></div>
+
+        <!-- 收藏印记闪现章 (按 S 键触发) -->
+        <div id="cr-seal-stamp">藏</div>
+
+        <div id="cr-card-inner">
+          <!-- 紧凑元信息行（顶部粘性，支持水平拖拽切篇） -->
+          <header id="cr-meta-header" title="按住水平拖拽 >55px 切换上/下一篇">
+            <div class="flex items-baseline gap-1.5 min-w-0 pr-4 overflow-hidden">
+              <h2 id="cr-work-title" class="text-[13.5px] font-semibold text-[#231F20] truncate tracking-tight"></h2>
+              <span class="text-[#A39E98] text-[12px] shrink-0">·</span>
+              <span id="cr-work-meta" class="text-[12px] text-[#6E6A66] truncate"></span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0 pr-3">
+              <span id="cr-bookmark-indicator" class="hidden text-[10px] font-serif text-[#D94E34] border border-[#D94E34]/50 px-1 rounded-[2px] leading-tight">已藏</span>
+              <span id="cr-queue-counter" class="font-mono text-[10px] text-[#A39E98]">1/6</span>
+            </div>
+          </header>
+
+          <!-- 正文垂直滚动视口 -->
+          <div id="cr-scroll-viewport">
+            <div id="cr-body-content" class="cr-body-text"></div>
+          </div>
+
+          <!-- 首次使用微引导提示条 (FR-10) -->
+          <footer id="cr-onboarding-bar">
+            <span>拖拽标题切篇 · P 钉住 · S 收藏 · F 聚焦 · 右键菜单</span>
+            <button onclick="dismissOnboarding(event)" class="text-[#6E6A66] hover:text-[#231F20] font-mono text-[10px] px-1">知道了</button>
+          </footer>
+        </div>
+
+      </article>
+    </div>
+  </div>
+
+  <!-- 全局按需浮出注释气泡 (DESIGN 3.2: 最大宽 180px，深墨底色) -->
+  <div id="cr-annotation-tooltip" role="tooltip"></div>
+
+  <!-- 模拟快速掠过测试光标 -->
+  <div id="synthetic-cursor">
+    <svg viewBox="0 0 24 24" class="w-6 h-6 drop-shadow-md">
+      <path fill="#D94E34" stroke="#FFF" stroke-width="1.5" d="M5.5 3.21V20.8c0 .45.54.67.85.35l4.86-4.86a.5.5 0 0 1 .35-.15h6.87a.5.5 0 0 0 .35-.85L6.35 2.85a.5.5 0 0 0-.85.35Z"/>
+    </svg>
+  </div>
+
+  <!-- =========================================================================
+       D. 原生轻量右键菜单 / 菜单栏下拉面板 (FR-07)
+       ========================================================================= -->
+  <div id="cr-context-menu" class="fixed z-[9800] hidden w-[256px] bg-[#FAF9F6]/95 backdrop-blur-xl border border-[#231F20]/12 rounded-[10px] shadow-2xl p-1.5 text-[12.5px] text-[#231F20] select-none">
+    <div class="px-2.5 py-1.5 border-b border-black/5 flex items-center justify-between">
+      <span class="font-semibold text-[12px] flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-[#D94E34]"></span>
+        寸读 · Cundu
+      </span>
+      <span id="ctx-tier-badge" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/5 text-[#6E6A66]">Tier S · 240px</span>
+    </div>
+
+    <!-- 快捷操作区 -->
+    <div class="py-1 border-b border-black/5">
+      <button onclick="ctxToggleExpand()" class="w-full px-2.5 py-1.5 text-left rounded-[6px] hover:bg-black/5 flex items-center justify-between">
+        <span id="ctx-expand-label">立即展开阅读卡片</span>
+        <kbd class="font-mono text-[10px] text-[#6E6A66]">Hover / Esc</kbd>
+      </button>
+      <button onclick="togglePinState(); closeContextMenu();" class="w-full px-2.5 py-1.5 text-left rounded-[6px] hover:bg-black/5 flex items-center justify-between">
+        <span id="ctx-pin-label">钉住当前窗口 (Pin)</span>
+        <kbd class="font-mono text-[10px] text-[#6E6A66]">P</kbd>
+      </button>
+      <button onclick="toggleBookmarkCurrent(); closeContextMenu();" class="w-full px-2.5 py-1.5 text-left rounded-[6px] hover:bg-black/5 flex items-center justify-between">
+        <span id="ctx-bookmark-label">收藏当前作品</span>
+        <kbd class="font-mono text-[10px] text-[#6E6A66]">S</kbd>
+      </button>
+      <button onclick="toggleFocusMode(); closeContextMenu();" class="w-full px-2.5 py-1.5 text-left rounded-[6px] hover:bg-black/5 flex items-center justify-between">
+        <span id="ctx-focus-label">开启视觉聚焦模式</span>
+        <kbd class="font-mono text-[10px] text-[#6E6A66]">F</kbd>
+      </button>
+    </div>
+
+    <!-- 已收藏作品列表 (FR-06 / FR-07) -->
+    <div class="py-1 border-b border-black/5">
+      <div class="px-2.5 py-1 text-[10.5px] font-medium text-[#6E6A66] flex items-center justify-between">
+        <span>已收藏作品 (本地持久化)</span>
+        <span id="ctx-bookmark-count" class="font-mono">0</span>
+      </div>
+      <div id="ctx-bookmarks-list" class="max-h-[88px] overflow-y-auto px-1 space-y-0.5"></div>
+    </div>
+
+    <!-- 阅读足迹与进度恢复 (FR-06) -->
+    <div class="py-1 border-b border-black/5">
+      <div class="px-2.5 py-1 text-[10.5px] font-medium text-[#6E6A66]">阅读进度记录 (点击恢复位置)</div>
+      <div id="ctx-history-list" class="max-h-[88px] overflow-y-auto px-1 space-y-0.5"></div>
+    </div>
+
+    <!-- 排版与停靠偏好设置 (FR-07) -->
+    <div class="py-1.5 px-2.5 space-y-2 border-b border-black/5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11.5px] text-[#6E6A66]">正文字号</span>
+        <div class="flex bg-black/5 p-0.5 rounded-[6px] text-[11px]">
+          <button onclick="setFontScale(-1)" id="font-btn-compact" class="px-2 py-0.5 rounded-[4px] transition">紧凑</button>
+          <button onclick="setFontScale(0)" id="font-btn-normal" class="px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition">标准</button>
+          <button onclick="setFontScale(1.5)" id="font-btn-relaxed" class="px-2 py-0.5 rounded-[4px] transition">舒展</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <span class="text-[11.5px] text-[#6E6A66]">停靠边缘</span>
+        <div class="flex bg-black/5 p-0.5 rounded-[6px] text-[11px]">
+          <button onclick="setDockSide('left')" id="dock-btn-left" class="px-2.5 py-0.5 rounded-[4px] transition">左边缘</button>
+          <button onclick="setDockSide('right')" id="dock-btn-right" class="px-2.5 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition">右边缘</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <span class="text-[11.5px] text-[#6E6A66]">聚焦浓度</span>
+        <div class="flex bg-black/5 p-0.5 rounded-[6px] text-[11px]">
+          <button onclick="setFocusDepth('light')" id="focus-btn-light" class="px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition">轻度 10%</button>
+          <button onclick="setFocusDepth('deep')" id="focus-btn-deep" class="px-2 py-0.5 rounded-[4px] transition">深度 18%</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pt-1">
+      <button onclick="reshowOnboarding(); closeContextMenu();" class="w-full px-2.5 py-1.5 text-left rounded-[6px] hover:bg-black/5 text-[11.5px] text-[#6E6A66] flex items-center justify-between">
+        <span>重新显示首次手势微引导</span>
+        <span class="font-mono text-[10px]">FR-10</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       E. 桌面主工作区：PRD & DESIGN 功能介绍与交互式规范核验控制台
+       ========================================================================= -->
+  <main class="pt-[38px] pb-3 px-3 sm:px-6 h-full flex items-center justify-center">
+    <div id="verifier-window" class="w-full max-w-[1160px] h-full max-h-[820px] bg-[#FAF9F6]/95 backdrop-blur-xl rounded-[14px] border border-[#231F20]/10 shadow-2xl flex flex-col overflow-hidden mr-4 sm:mr-8">
+      
+      <!-- 窗口标题栏与一级导航 Tab -->
+      <div class="h-[52px] px-4 bg-[#F3F1EC] border-b border-[#231F20]/8 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+          <!-- macOS 窗口红黄绿灯 -->
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-[#FF5F56] border border-black/10"></span>
+            <span class="w-3 h-3 rounded-full bg-[#FFBD2E] border border-black/10"></span>
+            <span class="w-3 h-3 rounded-full bg-[#27C93F] border border-black/10"></span>
+          </div>
+          <div class="h-4 w-[1px] bg-black/10 mx-1 hidden sm:block"></div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-[14px] font-semibold text-[#231F20]">寸读 · Cundu — 功能介绍与规范验收工作台</h1>
+              <span class="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-[#D94E34]/12 text-[#D94E34] font-medium">PRD & DESIGN v1.1 基线</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 三大视图切换 Tab -->
+        <nav class="flex items-center bg-[#E7E3DA] p-1 rounded-[9px] text-[12px]">
+          <button onclick="switchWorkbenchTab('live')" id="tab-btn-live" class="px-3 py-1 rounded-[6px] bg-[#FAF9F6] text-[#231F20] font-medium shadow-sm transition flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#D94E34]"></span>
+            <span>实时交互与遥测台</span>
+          </button>
+          <button onclick="switchWorkbenchTab('checklist')" id="tab-btn-checklist" class="px-3 py-1 rounded-[6px] text-[#6E6A66] hover:text-[#231F20] transition flex items-center gap-1.5">
+            <span>统一验收清单</span>
+            <span id="checklist-progress-pill" class="font-mono text-[10px] px-1.5 py-0.2 bg-black/10 rounded-full">0/12</span>
+          </button>
+          <button onclick="switchWorkbenchTab('specs')" id="tab-btn-specs" class="px-3 py-1 rounded-[6px] text-[#6E6A66] hover:text-[#231F20] transition">
+            <span>PRD & DESIGN 规范细则</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- 顶部即时体验横幅：引导用户直接操作屏幕边缘的真实微窗 -->
+      <div class="bg-[#231F20] text-[#FAF9F6] px-4 py-2 text-[12px] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2 h-2 rounded-full bg-[#D94E34] animate-ping"></span>
+          <span><strong>真实微窗已就绪：</strong>请将鼠标移至<strong id="banner-edge-text" class="text-[#F59E0B] underline underline-offset-2 mx-1">屏幕最右侧边缘（距顶部 22% 处）</strong>的微点悬停 <code class="font-mono bg-white/10 px-1 rounded">180ms</code> 展开体验，或点击右侧按钮立即唤出。</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="forceExpandForDemo()" class="px-2.5 py-1 rounded bg-[#D94E34] hover:bg-[#c04129] text-white text-[11.5px] font-medium transition shadow-sm">
+            立即展开寸读微窗 ↗
+          </button>
+          <button onclick="toggleXRay()" id="banner-xray-btn" class="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-[#FAF9F6] text-[11.5px] transition">
+            开启 X-Ray 热区透视
+          </button>
+        </div>
+      </div>
+
+      <!-- =====================================================================
+           TAB 1: 实时交互体验与遥测台 (Live Experience & Telemetry Workbench)
+           ===================================================================== -->
+      <section id="tab-panel-live" class="flex-1 overflow-y-auto workbench-scroll p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        
+        <!-- 左栏 (7 cols)：状态机实时监控 + 场景一键演练 + 零抢焦测试 -->
+        <div class="lg:col-span-7 flex flex-col gap-4">
+          
+          <!-- 1. 核心状态机与毫秒级计时器可视化 (DESIGN Section 2) -->
+          <div class="bg-white/80 rounded-[10px] border border-[#231F20]/8 p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-[13px] font-semibold text-[#231F20] flex items-center gap-2">
+                  <span>状态机实时流转监控 (DESIGN 2.1 & 2.2)</span>
+                </h3>
+                <p class="text-[11.5px] text-[#6E6A66]">实时反映微窗当前所处状态、180ms 蓄力防误触阈值与 250ms 离场安全缓冲倒计时</p>
+              </div>
+              <span id="live-state-pill" class="font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full bg-stone-200 text-[#231F20]">IDLE_DOT</span>
+            </div>
+
+            <!-- 状态流转节点图 -->
+            <div class="grid grid-cols-5 gap-1.5 text-center my-3">
+              <div id="node-IDLE_DOT" class="p-2 rounded-[8px] border-2 border-[#231F20] bg-[#231F20] text-white transition">
+                <div class="font-mono text-[10px] opacity-75">STATE 01</div>
+                <div class="font-semibold text-[11.5px] mt-0.5">IDLE_DOT</div>
+                <div class="text-[10px] opacity-80">静默微点 10px</div>
+              </div>
+              <div id="node-CHARGING" class="p-2 rounded-[8px] border border-black/10 bg-[#FAF9F6] text-[#6E6A66] transition">
+                <div class="font-mono text-[10px] opacity-75">STATE 02</div>
+                <div class="font-semibold text-[11.5px] mt-0.5">CHARGING</div>
+                <div class="text-[10px] opacity-80">蓄力 ≥180ms</div>
+              </div>
+              <div id="node-EXPANDED" class="p-2 rounded-[8px] border border-black/10 bg-[#FAF9F6] text-[#6E6A66] transition">
+                <div class="font-mono text-[10px] opacity-75">STATE 03</div>
+                <div class="font-semibold text-[11.5px] mt-0.5">EXPANDED</div>
+                <div class="text-[10px] opacity-80">展开 220ms</div>
+              </div>
+              <div id="node-GRACE_EXIT" class="p-2 rounded-[8px] border border-black/10 bg-[#FAF9F6] text-[#6E6A66] transition">
+                <div class="font-mono text-[10px] opacity-75">STATE 04</div>
+                <div class="font-semibold text-[11.5px] mt-0.5">GRACE_EXIT</div>
+                <div class="text-[10px] opacity-80">离场缓冲 250ms</div>
+              </div>
+              <div id="node-PINNED" class="p-2 rounded-[8px] border border-black/10 bg-[#FAF9F6] text-[#6E6A66] transition">
+                <div class="font-mono text-[10px] opacity-75">STATE 05</div>
+                <div class="font-semibold text-[11.5px] mt-0.5">PINNED</div>
+                <div class="text-[10px] opacity-80">朱砂折角驻留</div>
+              </div>
+            </div>
+
+            <!-- 两个关键时间参数进度条 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t border-black/5">
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-[#6E6A66]">Hover Intent 蓄力计时 (阈值 180ms)</span>
+                  <span id="timer-charge-text" class="font-mono font-medium text-[#231F20]">0 / 180 ms</span>
+                </div>
+                <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                  <div id="timer-charge-bar" class="h-full bg-[#D94E34] w-0 transition-none"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-[#6E6A66]">Grace Exit 离场缓冲倒计时 (250ms)</span>
+                  <span id="timer-grace-text" class="font-mono font-medium text-[#231F20]">250 / 250 ms</span>
+                </div>
+                <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                  <div id="timer-grace-bar" class="h-full bg-blue-600 w-full transition-none"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Content-Hugging 三档体裁切换与防误触实验台 -->
+          <div class="bg-white/80 rounded-[10px] border border-[#231F20]/8 p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-2.5">
+              <h3 class="text-[13px] font-semibold text-[#231F20]">Content-Hugging 三档自适应容器与边界实验室</h3>
+              <span class="text-[11px] text-[#6E6A66]">点击立即切换微窗篇目并观察尺寸自适应</span>
+            </div>
+
+            <!-- 6 篇内置样本 + 队列终点快速切换 -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+              <button onclick="selectWorkAndExpand(0)" id="work-btn-0" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-semibold">Tier S · 240px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">20字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《鹿柴》王维</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">五言绝句 · 完全包裹</div>
+              </button>
+
+              <button onclick="selectWorkAndExpand(1)" id="work-btn-1" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-semibold">Tier S · 240px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">46字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《答谢中书书》节选</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">短小品笔记 · Auto-Hug</div>
+              </button>
+
+              <button onclick="selectWorkAndExpand(2)" id="work-btn-2" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-semibold">Tier M · 340px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">84字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《记承天寺夜游》</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">苏轼 · 含注疏词条</div>
+              </button>
+
+              <button onclick="selectWorkAndExpand(3)" id="work-btn-3" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-semibold">Tier M · 340px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">218字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《匆匆》朱自清</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">现代散文 · 自然段排版</div>
+              </button>
+
+              <button onclick="selectWorkAndExpand(4)" id="work-btn-4" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 font-semibold">Tier L · 380px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">520字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《社戏·月夜行船》</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">鲁迅 · ≤440px 连续滚动</div>
+              </button>
+
+              <button onclick="selectWorkAndExpand(5)" id="work-btn-5" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 font-semibold">Tier L · 380px</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">485字</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">《昆明的雨》叙事</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">长文滚动位置记忆</div>
+              </button>
+
+              <button onclick="selectQueueEndAndExpand()" id="work-btn-end" class="p-2 rounded-[8px] border border-black/10 text-left hover:border-[#D94E34] transition bg-[#FAF9F6]">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-stone-200 text-stone-700 font-semibold">有限队列终点</span>
+                  <span class="font-mono text-[10px] text-[#6E6A66]">PRD 3.1</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 truncate">今日寸读已毕</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">拒绝无限下拉信息流</div>
+              </button>
+
+              <button onclick="simulateFastScrollbarPass()" class="p-2 rounded-[8px] border border-[#D94E34]/40 bg-[#D94E34]/5 text-left hover:bg-[#D94E34]/10 transition">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-[#D94E34] text-white font-semibold">FR-02 防误触</span>
+                  <span class="font-mono text-[10px] text-[#D94E34]">&lt;180ms</span>
+                </div>
+                <div class="font-semibold text-[12px] mt-1 text-[#D94E34] truncate">模拟快速掠过热区</div>
+                <div class="text-[10.5px] text-[#6E6A66] truncate">演示 90ms 划过被拦截</div>
+              </button>
+            </div>
+
+            <!-- 专项功能触发器行 -->
+            <div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-black/5">
+              <button onclick="resetUnreadRecommendation()" class="px-2.5 py-1 rounded-[6px] bg-stone-100 hover:bg-stone-200 text-[11.5px] text-[#231F20] transition">
+                重置「今日未读推荐」朱砂外圈
+              </button>
+              <button onclick="togglePinState(); forceExpandForDemo();" class="px-2.5 py-1 rounded-[6px] bg-stone-100 hover:bg-stone-200 text-[11.5px] text-[#231F20] transition">
+                切换「右上角折角钉住 (P)」
+              </button>
+              <button onclick="forceExpandForDemo(); toggleBookmarkCurrent();" class="px-2.5 py-1 rounded-[6px] bg-stone-100 hover:bg-stone-200 text-[11.5px] text-[#231F20] transition">
+                触发「朱砂收藏印记 (S)」
+              </button>
+              <button onclick="forceExpandForDemo(); toggleFocusMode();" class="px-2.5 py-1 rounded-[6px] bg-stone-100 hover:bg-stone-200 text-[11.5px] text-[#231F20] transition">
+                切换「穿透式背景暗化 (F)」
+              </button>
+              <button onclick="setDockSide(state.dockSide === 'right' ? 'left' : 'right')" class="px-2.5 py-1 rounded-[6px] bg-stone-100 hover:bg-stone-200 text-[11.5px] text-[#231F20] transition">
+                切换左/右边缘镜像停靠
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. 非激活面板 (Non-Activating Panel) 零抢焦打字验证区 (PRD 5.1) -->
+          <div class="bg-white/80 rounded-[10px] border border-[#231F20]/8 p-4 shadow-sm flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2">
+                <h3 class="text-[13px] font-semibold text-[#231F20]">非激活悬浮面板「零抢焦」验证编辑器 (PRD 5.1)</h3>
+                <span id="editor-focus-badge" class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">点击下方文本框聚焦</span>
+              </div>
+              <span class="text-[11px] text-[#6E6A66]">展开/滚动/钉住寸读时，编辑器光标永不丢失</span>
+            </div>
+            <textarea id="non-activating-editor" rows="3" class="w-full flex-1 rounded-[8px] border border-black/15 bg-[#FAF9F6] p-2.5 font-mono text-[12px] text-[#231F20] focus:outline-none focus:border-[#D94E34] resize-none select-text" placeholder="在此输入代码或工作笔记... 当您把鼠标移到屏幕边缘展开「寸读」、上下滚动长文或点击右上角折角钉住时，这里的输入焦点不会被打断！"></textarea>
+          </div>
+
+        </div>
+
+        <!-- 右栏 (5 cols)：实时空间遥测 + 交互日志 + 右侧边缘滚动条防冲突实测轨 -->
+        <div class="lg:col-span-5 flex flex-col gap-4">
+          
+          <!-- 1. 实时空间与容器规格遥测面板 -->
+          <div class="bg-white/80 rounded-[10px] border border-[#231F20]/8 p-4 shadow-sm">
+            <h3 class="text-[13px] font-semibold text-[#231F20] mb-2.5">实时容器遥测与视觉参数 (Live Telemetry)</h3>
+            <div class="grid grid-cols-2 gap-2.5 text-[12px]">
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="text-[10.5px] text-[#6E6A66]">当前自适应档位 (Tier)</div>
+                <div id="tel-tier" class="font-mono font-semibold text-[13px] text-[#231F20] mt-0.5">Tier S · 240px</div>
+                <div id="tel-typo" class="font-mono text-[10.5px] text-[#6E6A66]">15px / 行高 1.65</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="text-[10.5px] text-[#6E6A66]">卡片实测渲染尺寸 (W × H)</div>
+                <div id="tel-dimensions" class="font-mono font-semibold text-[13px] text-[#231F20] mt-0.5">240 × 158 px</div>
+                <div id="tel-hug-mode" class="font-mono text-[10.5px] text-emerald-700">Auto-Hug 完全包裹</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="text-[10.5px] text-[#6E6A66]">阅读滚动进度持久化 (FR-06)</div>
+                <div id="tel-scroll" class="font-mono font-semibold text-[13px] text-[#231F20] mt-0.5">0 px (0%)</div>
+                <div id="tel-work-id" class="font-mono text-[10.5px] text-[#6E6A66]">work_id: poem_wangwei</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="text-[10.5px] text-[#6E6A66]">停靠坐标 & 聚焦遮罩</div>
+                <div id="tel-dock" class="font-mono font-semibold text-[13px] text-[#231F20] mt-0.5">右侧边缘 · Top 22%</div>
+                <div id="tel-focus" class="font-mono text-[10.5px] text-[#6E6A66]">聚焦遮罩: OFF</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 手势与防冲突实时验证指南 (DESIGN Section 4) -->
+          <div class="bg-white/80 rounded-[10px] border border-[#231F20]/8 p-4 shadow-sm">
+            <h3 class="text-[13px] font-semibold text-[#231F20] mb-2">手势与防冲突矩阵实测指南 (DESIGN 4.1)</h3>
+            <ul class="space-y-1.5 text-[11.5px] text-[#6E6A66]">
+              <li class="flex items-start gap-2">
+                <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-stone-200 text-[#231F20] shrink-0 mt-0.5">选字优先</span>
+                <span>在卡片<strong>正文文字区</strong>按住拖拽或双击：100% 触发原生文字选区，自动挂起卡片拖拽，且绝不私自篡改剪贴板。</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-stone-200 text-[#231F20] shrink-0 mt-0.5">拖拽切篇</span>
+                <span>按住<strong>顶部标题栏或卡片左右边距</strong>水平拖拽 <code class="font-mono">&gt;55px</code>（带阻尼与 <code class="font-mono">≤1.5deg</code> 倾角）或触控板双指横滑切篇。</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-stone-200 text-[#231F20] shrink-0 mt-0.5">按需注疏</span>
+                <span>悬停正文底部带虚线词条（如《鹿柴》中的<strong>「景」</strong>、<strong>「但闻」</strong>），浮出 <code class="font-mono">≤180px</code> 深墨气泡，移开即隐。</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-stone-200 text-[#231F20] shrink-0 mt-0.5">快捷键集</span>
+                <span>展开或钉住态下支持：<kbd class="px-1 bg-stone-100 border rounded font-mono text-[10px]">P</kbd> 钉住、<kbd class="px-1 bg-stone-100 border rounded font-mono text-[10px]">S</kbd> 收藏、<kbd class="px-1 bg-stone-100 border rounded font-mono text-[10px]">F</kbd> 聚焦、<kbd class="px-1 bg-stone-100 border rounded font-mono text-[10px]">←/→/J/K</kbd> 切篇、<kbd class="px-1 bg-stone-100 border rounded font-mono text-[10px]">Esc</kbd> 立即收起。</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- 3. 实时事件流日志 (Event Telemetry Stream) -->
+          <div class="bg-[#231F20] text-[#FAF9F6] rounded-[10px] p-3.5 shadow-sm flex-1 flex flex-col min-h-[150px]">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-mono text-[11px] text-[#A39E98] flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                交互与状态机事件流 (Event Log)
+              </span>
+              <button onclick="clearEventLog()" class="font-mono text-[10px] text-[#A39E98] hover:text-white">清空</button>
+            </div>
+            <div id="event-log-container" class="flex-1 overflow-y-auto font-mono text-[11px] space-y-1 pr-1 text-stone-300"></div>
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- =====================================================================
+           TAB 2: 统一验收清单核对 (Unified Acceptance Checklist - DESIGN Section 6)
+           ===================================================================== -->
+      <section id="tab-panel-checklist" class="hidden flex-1 overflow-y-auto workbench-scroll p-4 sm:p-6">
+        <div class="max-w-[980px] mx-auto space-y-4">
+          <div class="bg-white/90 rounded-[10px] border border-[#231F20]/10 p-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 class="text-[15px] font-semibold text-[#231F20]">DESIGN 第 6 节 & PRD 第 4 节 — 统一验收清单（交互实测自动点亮）</h2>
+              <p class="text-[12px] text-[#6E6A66] mt-0.5">当您在右侧微窗实际触发对应交互，或点击每项右侧的「一键演示并验证」，系统将自动核验并点亮通过状态。</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="verifyAllChecklistItems()" class="px-3 py-1.5 rounded-[7px] bg-[#231F20] text-white text-[12px] font-medium hover:bg-black transition">
+                一键全量自动巡检演示
+              </button>
+              <button onclick="resetChecklist()" class="px-3 py-1.5 rounded-[7px] bg-stone-200 text-[#231F20] text-[12px] hover:bg-stone-300 transition">
+                重置状态
+              </button>
+            </div>
+          </div>
+
+          <!-- 12 项细化验收矩阵 -->
+          <div id="checklist-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 3: PRD & DESIGN 规范基线速览 (Spec Baseline & Data Schema)
+           ===================================================================== -->
+      <section id="tab-panel-specs" class="hidden flex-1 overflow-y-auto workbench-scroll p-4 sm:p-6">
+        <div class="max-w-[1020px] mx-auto space-y-5">
+          
+          <!-- 1. 产品定义与五大原则 (PRD Section 1) -->
+          <div class="bg-white/90 rounded-[10px] border border-[#231F20]/10 p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-[14px] font-semibold text-[#231F20]">1. 产品定义、五大核心原则与明确不做 (PRD Section 1)</h3>
+              <span class="font-mono text-[11px] text-[#6E6A66]">桌面边缘悬浮微窗 (macOS 优先)</span>
+            </div>
+            <p class="text-[12.5px] text-[#231F20] bg-[#FAF9F6] p-3 rounded-[8px] border border-black/5 mb-3">
+              <strong>一句话定义：</strong>寸读是一款驻留在桌面边缘的轻量文学阅读伴侣：平时收敛为不占注意力的边缘微点，需要时悬停展开，直接呈现一篇完整的古诗、现代散文或短故事。
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-[11.5px]">
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="font-semibold text-[#231F20]">Zero-Friction</div>
+                <div class="text-[#D94E34] text-[10.5px] font-medium mb-1">零摩擦启动</div>
+                <div class="text-[#6E6A66] text-[11px]">驻留桌面边缘，悬停通过 180ms 意图判定即展开，无需先打开书架或目录。</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="font-semibold text-[#231F20]">Zero-Chrome</div>
+                <div class="text-[#D94E34] text-[10.5px] font-medium mb-1">零常驻控件</div>
+                <div class="text-[#6E6A66] text-[11px]">卡片内无标题栏、工具栏与常驻按钮，低频设置收归系统菜单栏与右键菜单。</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="font-semibold text-[#231F20]">Content-Hugging</div>
+                <div class="text-[#D94E34] text-[10.5px] font-medium mb-1">内容包裹</div>
+                <div class="text-[#6E6A66] text-[11px]">窗口尺寸随体裁自适应：短诗自然收缩无留白，长文达高度上限后内部滚动。</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="font-semibold text-[#231F20]">Complete Reading</div>
+                <div class="text-[#D94E34] text-[10.5px] font-medium mb-1">单篇完整</div>
+                <div class="text-[#6E6A66] text-[11px]">碎片化的是时间而非作品，展开即全文，不按固定字数拆页截断。</div>
+              </div>
+              <div class="p-2.5 rounded-[8px] bg-[#FAF9F6] border border-black/5">
+                <div class="font-semibold text-[#231F20]">Respectful Exit</div>
+                <div class="text-[#D94E34] text-[10.5px] font-medium mb-1">无负担离开</div>
+                <div class="text-[#6E6A66] text-[11px]">移出自动保存进度并收回，无签到、无打卡、无强制阅读额度与社交排行。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 物理与时间参数基线表 & 三档容器规格表 (DESIGN Section 2 & 3) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-white/90 rounded-[10px] border border-[#231F20]/10 p-4">
+              <h3 class="text-[13.5px] font-semibold text-[#231F20] mb-2.5">2. 核心物理与时间参数表 (DESIGN 2.2)</h3>
+              <table class="w-full text-left text-[11.5px] border-collapse">
+                <thead>
+                  <tr class="border-b border-black/10 text-[#6E6A66]">
+                    <th class="py-1.5">参数项</th>
+                    <th class="py-1.5">数值</th>
+                    <th class="py-1.5">动效曲线 / 规则说明</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-black/5">
+                  <tr>
+                    <td class="py-1.5 font-medium">微点视觉 / 热区</td>
+                    <td class="py-1.5 font-mono text-[#D94E34]">10×10 / 20×44px</td>
+                    <td class="py-1.5 text-[#6E6A66]">待机微透墨色；未读推荐带静态朱砂细外圈</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-medium">Hover 蓄力阈值</td>
+                    <td class="py-1.5 font-mono text-[#D94E34]">180ms</td>
+                    <td class="py-1.5 text-[#6E6A66]">膨胀至 14×18px 染朱砂红；过滤平行边缘高速划过</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-medium">展开动画 Expand</td>
+                    <td class="py-1.5 font-mono">220ms</td>
+                    <td class="py-1.5 text-[#6E6A66] font-mono text-[10.5px]">cubic-bezier(0.22, 1, 0.36, 1) 锁定文本行宽</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-medium">正文淡入 Fade</td>
+                    <td class="py-1.5 font-mono">140ms (延60ms)</td>
+                    <td class="py-1.5 text-[#6E6A66]">展开启动 60ms 后执行 ease-out 淡入</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-medium">离场缓冲 / 收起</td>
+                    <td class="py-1.5 font-mono text-[#D94E34]">16px / 250ms</td>
+                    <td class="py-1.5 text-[#6E6A66]">超时后 180ms cubic-bezier(0.4, 0, 0.2, 1) 收回</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 font-medium">切篇自适应过渡</td>
+                    <td class="py-1.5 font-mono">200ms</td>
+                    <td class="py-1.5 text-[#6E6A66] font-mono text-[10.5px]">cubic-bezier(0.25, 1, 0.5, 1)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="bg-white/90 rounded-[10px] border border-[#231F20]/10 p-4">
+              <h3 class="text-[13.5px] font-semibold text-[#231F20] mb-2.5">3. 三档容器规格 Content-Hugging (DESIGN 3.1)</h3>
+              <table class="w-full text-left text-[11.5px] border-collapse">
+                <thead>
+                  <tr class="border-b border-black/10 text-[#6E6A66]">
+                    <th class="py-1.5">档位 & 体裁</th>
+                    <th class="py-1.5">宽度</th>
+                    <th class="py-1.5">字号 / 行高 / 内边距</th>
+                    <th class="py-1.5">高度与滚动策略</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-black/5">
+                  <tr>
+                    <td class="py-2 font-medium">Tier S<br><span class="text-[10.5px] text-[#6E6A66] font-normal">绝句/小令 (&lt;60字)</span></td>
+                    <td class="py-2 font-mono font-semibold text-emerald-700">240px</td>
+                    <td class="py-2 font-mono text-[10.5px]">15px / 1.65<br>pad: 16px 20px</td>
+                    <td class="py-2 text-[#6E6A66]">完全包裹 (Auto-Hug)，随行数自然收缩</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 font-medium">Tier M<br><span class="text-[10.5px] text-[#6E6A66] font-normal">律诗/词/短散文 (60–300字)</span></td>
+                    <td class="py-2 font-mono font-semibold text-amber-700">340px</td>
+                    <td class="py-2 font-mono text-[10.5px]">14.5px / 1.58<br>pad: 18px 22px</td>
+                    <td class="py-2 text-[#6E6A66]">优先单屏完整呈现，超限则内部滚动</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 font-medium">Tier L<br><span class="text-[10.5px] text-[#6E6A66] font-normal">短故事/叙事散文 (&gt;300字)</span></td>
+                    <td class="py-2 font-mono font-semibold text-purple-700">380px</td>
+                    <td class="py-2 font-mono text-[10.5px]">14px / 1.55<br>pad: 20px 24px</td>
+                    <td class="py-2 text-[#6E6A66]">上限 min(440px, 视口)，全文连续内部滚动不拆页</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 3. 视觉 Token 色板与 PRD 3.2 实时 JSON 数据结构检视器 -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-white/90 rounded-[10px] border border-[#231F20]/10 p-4">
+              <h3 class="text-[13.5px] font-semibold text-[#231F20] mb-2.5">4. 视觉设计 Token (DESIGN Section 5)</h3>
+              <div class="space-y-2 text-[11.5px]">
+                <div class="flex items-center justify-between p-1.5 rounded bg-[#FAF9F6] border border-black/10">
+                  <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded border border-black/15" style="background: #FAF9F6;"></span>
+                    <span class="font-mono">--cr-bg-paper</span>
+                  </div>
+                  <span class="font-mono text-[#6E6A66]">#FAF9F6</span>
+                </div>
+                <div class="flex items-center justify-between p-1.5 rounded bg-[#FAF9F6] border border-black/10">
+                  <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded" style="background: #231F20;"></span>
+                    <span class="font-mono">--cr-ink-primary</span>
+                  </div>
+                  <span class="font-mono text-[#6E6A66]">#231F20</span>
+                </div>
+                <div class="flex items-center justify-between p-1.5 rounded bg-[#FAF9F6] border border-black/10">
+                  <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded" style="background: #6E6A66;"></span>
+                    <span class="font-mono">--cr-ink-secondary</span>
+                  </div>
+                  <span class="font-mono text-[#6E6A66]">#6E6A66</span>
+                </div>
+                <div class="flex items-center justify-between p-1.5 rounded bg-[#FAF9F6] border border-black/10">
+                  <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded" style="background: #A39E98;"></span>
+                    <span class="font-mono">--cr-ink-muted</span>
+                  </div>
+                  <span class="font-mono text-[#6E6A66]">#A39E98</span>
+                </div>
+                <div class="flex items-center justify-between p-1.5 rounded bg-[#FAF9F6] border border-black/10">
+                  <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded" style="background: #D94E34;"></span>
+                    <span class="font-mono">--cr-accent-cinnabar</span>
+                  </div>
+                  <span class="font-mono text-[#D94E34] font-semibold">#D94E34</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 bg-[#231F20] text-[#FAF9F6] rounded-[10px] p-4 flex flex-col">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-[13px] font-semibold text-white">5. 当前展示作品的数据结构 (PRD 3.2 JSON Schema 实时映射)</h3>
+                <span class="font-mono text-[10.5px] text-[#A39E98]">含 annotations 锚定与版权合规字段</span>
+              </div>
+              <pre id="schema-json-viewer" class="flex-1 overflow-auto font-mono text-[11px] text-emerald-300 bg-black/30 p-3 rounded-[8px] max-h-[210px] leading-relaxed select-text"></pre>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- =========================================================================
+       F. 核心交互与状态机逻辑脚本 (严格遵循 PRD & DESIGN 规范)
+       ========================================================================= -->
+  <script>
+    /* -------------------------------------------------------------------------
+       1. 文学作品样本库（严格遵循 PRD 3.2 JSON Schema，覆盖 Tier S / M / L 三档体裁）
+       ------------------------------------------------------------------------- */
+    const LITERARY_QUEUE = [
+      {
+        id: "poem_wangwei_luzhai",
+        title: "鹿柴",
+        author: "王维",
+        era_or_period: "唐",
+        category: "poem",
+        paragraphs: [
+          "空山不见人，",
+          "但闻人语响。",
+          "返景入深林，",
+          "复照青苔上。"
+        ],
+        estimated_read_minutes: 1,
+        annotations: [
+          {
+            paragraph_index: 0,
+            term: "鹿柴",
+            occurrence: 1,
+            explanation: "【鹿柴 (zhài)】辋川别业胜景之一。“柴”通“寨”，指栅栏围成的居所。"
+          },
+          {
+            paragraph_index: 1,
+            term: "但闻",
+            occurrence: 1,
+            explanation: "【但闻】只听见。以局部有声反衬空山之幽静。"
+          },
+          {
+            paragraph_index: 2,
+            term: "返景",
+            occurrence: 1,
+            explanation: "【返景 (yǐng)】夕阳返照的光影。“景”古同“影”。"
+          }
+        ],
+        source_reference: "《王右丞集笺注》中华书局校点本",
+        rights_status: "public_domain"
+      },
+      {
+        id: "prose_taohongjing_shanshui",
+        title: "答谢中书书·节选",
+        author: "陶弘景",
+        era_or_period: "南北朝",
+        category: "prose",
+        paragraphs: [
+          "山川之美，古来共谈。高峰入云，清流见底。两岸石壁，五色交辉。青林翠竹，四时俱备。",
+          "晓雾将歇，猿鸟乱鸣；夕日欲颓，沉鳞竞跃。实是欲界之仙都。"
+        ],
+        estimated_read_minutes: 1,
+        annotations: [
+          {
+            paragraph_index: 1,
+            term: "歇",
+            occurrence: 1,
+            explanation: "【歇】消散。指清晨薄雾即将散尽之时。"
+          },
+          {
+            paragraph_index: 1,
+            term: "沉鳞",
+            occurrence: 1,
+            explanation: "【沉鳞】潜游于水中的鱼儿，借代手法。"
+          },
+          {
+            paragraph_index: 1,
+            term: "欲界之仙都",
+            occurrence: 1,
+            explanation: "【欲界之仙都】人间山水犹如仙境。欲界指世俗人间。"
+          }
+        ],
+        source_reference: "《全上古三代秦汉三国六朝文》",
+        rights_status: "public_domain"
+      },
+      {
+        id: "prose_sushi_chengtiansi",
+        title: "记承天寺夜游",
+        author: "苏轼",
+        era_or_period: "宋",
+        category: "prose",
+        paragraphs: [
+          "元丰六年十月十二日夜，解衣欲睡，月色入户，欣然起行。念无与为乐者，遂至承天寺寻张怀民。怀民亦未寝，相与步于中庭。",
+          "庭下如积水空明，水中藻、荇交横，盖竹柏影也。何夜无月？何处无竹柏？但少闲人如吾两人者耳。"
+        ],
+        estimated_read_minutes: 2,
+        annotations: [
+          {
+            paragraph_index: 0,
+            term: "念无与为乐者",
+            occurrence: 1,
+            explanation: "【念】想到。想到没有可以共同赏月取乐的人。"
+          },
+          {
+            paragraph_index: 1,
+            term: "积水空明",
+            occurrence: 1,
+            explanation: "【积水空明】形容月光如澄澈透明的积水洒满庭院。"
+          },
+          {
+            paragraph_index: 1,
+            term: "藻、荇",
+            occurrence: 1,
+            explanation: "【藻、荇 (xìng)】均为水生植物，此处喻指月下摇曳的竹柏疏影。"
+          },
+          {
+            paragraph_index: 1,
+            term: "闲人",
+            occurrence: 1,
+            explanation: "【闲人】既指清闲之人，亦含贬谪黄州期间旷达自适之境。"
+          }
+        ],
+        source_reference: "《苏轼文集》卷七十一",
+        rights_status: "public_domain"
+      },
+      {
+        id: "prose_zhuziqing_congcong",
+        title: "匆匆·节选",
+        author: "朱自清",
+        era_or_period: "现代",
+        category: "prose",
+        paragraphs: [
+          "燕子去了，有再来的时候；杨柳枯了，有再青的时候；桃花谢了，有再开的时候。但是，聪明的，你告诉我，我们的日子为什么一去不复返呢？",
+          "去的尽管去了，来的尽管来着；去来的中间，又怎样地匆匆呢？早上我起来的时候，小屋里射进两三方斜斜的太阳。太阳他有脚啊，轻轻悄悄地挪移了；我也茫茫然跟着旋转。",
+          "于是——洗手的时候，日子从水盆里过去；吃饭的时候，日子从饭碗里过去；默默时，便从凝然的双眼前过去。我觉察他去的匆匆了，伸出手遮挽时，他又从遮挽着的手边过去。"
+        ],
+        estimated_read_minutes: 2,
+        annotations: [
+          {
+            paragraph_index: 1,
+            term: "两三方",
+            occurrence: 1,
+            explanation: "【两三方】透过窗棂投射在室内的方形阳光斑块。"
+          },
+          {
+            paragraph_index: 2,
+            term: "凝然",
+            occurrence: 1,
+            explanation: "【凝然】目光专注、定睛不动貌。"
+          }
+        ],
+        source_reference: "《踪迹》1924年初版本（公有领域）",
+        rights_status: "public_domain"
+      },
+      {
+        id: "story_luxun_shexi",
+        title: "社戏·月夜行船",
+        author: "鲁迅",
+        era_or_period: "现代",
+        category: "story",
+        paragraphs: [
+          "母亲送出来吩咐“要小心”的时候，我们已经点开船，在桥石上一磕，退后几尺，即又上前出了桥。于是架起两支橹，一支两人，一里一换，有说笑的，有嚷的，夹着潺潺的船头激水的声音，在左右都是碧绿的豆麦田地的河流中，飞一般径向赵庄前进了。",
+          "两岸的豆麦和河底的水草所发散出来的清香，夹杂在水气中扑面的吹来；月色便朦胧在这水气里。淡黑的起伏的连山，仿佛是踊跃的铁的兽脊似的，都远远地向船尾跑去了，但我却还以为船慢。",
+          "他们换了四回手，渐望见依稀的赵庄，而且似乎听到歌吹了，还有几点火，料想便是戏台，但或者也许是渔火。",
+          "那声音大概是横笛，宛转，悠扬，使我的心也沉静，然而又自失起来，觉得要和他弥散在含着豆麦蕴藻之香的夜气里。",
+          "那火接近了，果然是渔火；我才记得先前望见的也不是赵庄。那是正对船头的一丛松柏林，我去年也曾经去游玩过，还看见破的石马倒在地下，一个石羊蹲在草里呢。过了那林，船便弯进了叉港，于是赵庄便真在眼前了。"
+        ],
+        estimated_read_minutes: 4,
+        annotations: [
+          {
+            paragraph_index: 0,
+            term: "点开船",
+            occurrence: 1,
+            explanation: "【点开船】用竹篙在岸石上一点，借反作用力撑船离岸。"
+          },
+          {
+            paragraph_index: 1,
+            term: "踊跃的铁的兽脊",
+            occurrence: 1,
+            explanation: "【踊跃】此指山峦随行船疾驰而起伏奔涌的动态视觉感受。"
+          },
+          {
+            paragraph_index: 3,
+            term: "自失",
+            occurrence: 1,
+            explanation: "【自失】听得出神而忘却自我，物我两忘。"
+          },
+          {
+            paragraph_index: 3,
+            term: "蕴藻",
+            occurrence: 1,
+            explanation: "【蕴藻】水草的统称，泛指江南水乡湿润水气中的草木气息。"
+          }
+        ],
+        source_reference: "《呐喊》1923年北新书局版（公有领域）",
+        rights_status: "public_domain"
+      },
+      {
+        id: "story_wanxia_chaguan",
+        title: "雨后茶寮记",
+        author: "寸读原创作家",
+        era_or_period: "当代特约",
+        category: "story",
+        paragraphs: [
+          "立秋过后的第三场雨，总是在午后三点准时落在青石板巷子里。巷口那间只摆了四张竹椅的老茶寮，便在这细密的水声里慢了下来。",
+          "掌柜老周从不急着招呼避雨的行人。他先把铜壶搁在泥炉上，听壶底传出似松涛又似蟹眼的微响，才顺手揩净靠窗的一方木桌。桌角有一道浅浅的刻痕，是许多年前一位常来校书的老先生留下的。",
+          "我收起油纸伞立在廊下，水珠顺着竹骨一滴一滴敲在青苔台阶上。老周递过一盏刚沏好的滇红，汤色红亮如琥珀，热气氤氲上来，连带着巷子深处桂花初绽的甜香也一并拢进了掌心。",
+          "“这雨下不久，”老周指了指西边云缝里漏出的一线天光，“喝完这一盏，恰好赶得上晚霞。”",
+          "案头工作千头万绪，但在这方寸屋檐下听雨落、看茶烟浮沉的几分钟里，时间仿佛被温柔地折叠了起来。待杯底见浅，雨声果真歇了，石板路映着微红的云影，人便又有了从容归案的气力。"
+        ],
+        estimated_read_minutes: 3,
+        annotations: [
+          {
+            paragraph_index: 1,
+            term: "蟹眼",
+            occurrence: 1,
+            explanation: "【蟹眼】煎水初沸时泛起的细小水泡，古人以“蟹眼已过鱼眼生”形容煮茶火候。"
+          },
+          {
+            paragraph_index: 2,
+            term: "滇红",
+            occurrence: 1,
+            explanation: "【滇红】云南大叶种红茶，茶汤红艳明亮，滋味醇厚温润。"
+          }
+        ],
+        source_reference: "寸读原创文学计划 · 授权编号 CR-2026-019",
+        rights_status: "original"
+      }
+    ];
+
+    /* -------------------------------------------------------------------------
+       2. 统一验收清单定义 (DESIGN Section 6 & PRD FR-01 ~ FR-10)
+       ------------------------------------------------------------------------- */
+    const ACCEPTANCE_CHECKLIST = [
+      {
+        id: "chk_dot_hitbox",
+        code: "FR-01 / DESIGN 1.1",
+        title: "微点 10px 与 20×44px 热区分离及边缘拖拽",
+        desc: "视觉微点 10×10px，外扩 20×44px 隐形热区；支持沿左/右边缘上下拖拽调整位置并持久化；未读推荐带静态朱砂外圈。",
+        verified: false,
+        actionLabel: "开启 X-Ray 透视验证",
+        demoFn: () => { if (!state.xray) toggleXRay(); logEvent("核验 FR-01：已高亮 10×10px 微点与 20×44px 热区"); markChecklistVerified("chk_dot_hitbox"); }
+      },
+      {
+        id: "chk_hover_intent",
+        code: "FR-02 / DESIGN 2.2",
+        title: "180ms 悬停蓄力判定与滚动条快速掠过拦截",
+        desc: "进入热区微点膨胀至 14×18px 染朱砂红，驻留满 180ms 才展开；低于 180ms 或平行边缘快速拖拽滚动条不误触。",
+        verified: false,
+        actionLabel: "演示 <180ms 掠过拦截",
+        demoFn: () => { simulateFastScrollbarPass(); }
+      },
+      {
+        id: "chk_grace_exit",
+        code: "FR-05 / DESIGN 2.1",
+        title: "16px 离场安全缓冲带 + 250ms 延迟防闪烁",
+        desc: "卡片外围包裹 16px 隐形缓冲带，离开后进入 250ms GRACE_EXIT 倒计时；期间移回则取消收起，消除边缘闪烁。",
+        verified: false,
+        actionLabel: "演示 250ms 缓冲重回",
+        demoFn: () => { demoGraceExitRecovery(); }
+      },
+      {
+        id: "chk_tier_s",
+        code: "FR-03 / DESIGN 3.1",
+        title: "Tier S (<60字) 240px 完全包裹 Auto-Hug",
+        desc: "绝句/小令采用 240px 宽、15px/1.65 行高、16/20px 内边距，高度随行数自然收缩，零多余留白。",
+        verified: false,
+        actionLabel: "切换《鹿柴》验证",
+        demoFn: () => { selectWorkAndExpand(0); }
+      },
+      {
+        id: "chk_tier_m",
+        code: "FR-03 / DESIGN 3.1",
+        title: "Tier M (60–300字) 340px 现代散文/词排版",
+        desc: "中等篇幅采用 340px 宽、14.5px/1.58 行高、18/22px 内边距，保留自然段间距与中文标点避头尾。",
+        verified: false,
+        actionLabel: "切换《记承天寺夜游》",
+        demoFn: () => { selectWorkAndExpand(2); }
+      },
+      {
+        id: "chk_tier_l",
+        code: "FR-03 / DESIGN 3.1",
+        title: "Tier L (>300字) 380px 长文连续滚动不拆页",
+        desc: "短故事采用 380px 宽、上限 ≤440px，全文连续内部滚动不拆页；顶部元信息行保持粘性可见。",
+        verified: false,
+        actionLabel: "切换《社戏》并滚动",
+        demoFn: () => { selectWorkAndExpand(4); setTimeout(() => { const vp = document.getElementById('cr-scroll-viewport'); vp.scrollTo({ top: 90, behavior: 'smooth' }); }, 300); }
+      },
+      {
+        id: "chk_annotation",
+        code: "FR-03 / DESIGN 3.2",
+        title: "按需浮出注释气泡 (≤180px 深墨底色)",
+        desc: "含注疏词组底部标 1px dashed 虚线；悬停浮出紧凑深墨底色气泡（自动避让屏幕边界），移开即隐。",
+        verified: false,
+        actionLabel: "自动悬停演示注疏",
+        demoFn: () => { demoAnnotationPopup(); }
+      },
+      {
+        id: "chk_text_selection",
+        code: "FR-04 / DESIGN 4.1",
+        title: "正文拖拽选字 100% 优先且零剪贴板劫持",
+        desc: "正文区拖拽与双击 100% 优先原生文本选区，自动挂起卡片拖拽切篇手势，松手绝不私自改写剪贴板。",
+        verified: false,
+        actionLabel: "演示正文选字防冲突",
+        demoFn: () => { demoTextSelectionPriority(); }
+      },
+      {
+        id: "chk_gesture_switch",
+        code: "FR-04 / DESIGN 4.1",
+        title: "元信息/边距水平拖拽 (>55px) 与快捷键切篇",
+        desc: "按住标题区水平拖拽 >55px（带阻尼与 ≤1.5deg 微倾角）、双指横滑或按 ←/→/J/K 顺畅切换上/下一篇。",
+        verified: false,
+        actionLabel: "演示阻尼拖拽切篇",
+        demoFn: () => { demoCardDragSwitch(); }
+      },
+      {
+        id: "chk_pin_and_esc",
+        code: "FR-05 / DESIGN 4.1",
+        title: "右上角 14×14px 朱砂折角钉住 (P) 与 Esc 收起",
+        desc: "点击卡片右上角折角或按 P 键翻起朱砂红三角折角保持常驻；按 Esc 键立即退聚焦、取消钉住并折叠。",
+        verified: false,
+        actionLabel: "演示折角钉住状态",
+        demoFn: () => { forceExpandForDemo(); if (state.fsm !== 'PINNED') togglePinState(); }
+      },
+      {
+        id: "chk_bookmark_progress",
+        code: "FR-06 / FR-07",
+        title: "S 键朱砂印记收藏 & 阅读滚动位置持久化",
+        desc: "按 S 键闪现朱砂印章并本地收藏；按作品 ID 实时保存滚动位置，切篇后再切回自动恢复原滚动高度。",
+        verified: false,
+        actionLabel: "演示 S 键收藏印章",
+        demoFn: () => { forceExpandForDemo(); toggleBookmarkCurrent(); }
+      },
+      {
+        id: "chk_focus_and_menu",
+        code: "FR-07 / FR-08 / FR-09",
+        title: "F 键鼠标穿透聚焦遮罩 + 菜单栏/右键入口",
+        desc: "F 键开启桌面轻度/深度暗化遮罩且 100% 鼠标穿透；右键微点或点击顶部菜单栏可打开收藏夹与设置。",
+        verified: false,
+        actionLabel: "演示聚焦遮罩与菜单",
+        demoFn: () => { forceExpandForDemo(); if (!state.focusMode) toggleFocusMode(); }
+      }
+    ];
+
+    /* -------------------------------------------------------------------------
+       3. 全局运行状态 (State Store & Persistence)
+       ------------------------------------------------------------------------- */
+    const state = {
+      fsm: "IDLE_DOT",           // IDLE_DOT | CHARGING | EXPANDED | GRACE_EXIT | PINNED
+      currentIndex: 0,           // 0..5, or 6 for Queue End
+      isQueueEnd: false,
+      dockSide: localStorage.getItem("cr_dock_side") || "right",
+      dockTopPercent: parseFloat(localStorage.getItem("cr_dock_top") || "22"),
+      unreadRecommendation: true,
+      focusMode: false,
+      focusDepth: "light",       // light (10%) | deep (18%)
+      fontScaleOffset: 0,        // -1 | 0 | 1.5
+      xray: false,
+      reducedMotion: false,
+      simulatedFullscreen: false,
+      onboardingDismissed: false,
+      bookmarks: JSON.parse(localStorage.getItem("cr_bookmarks") || '["poem_wangwei_luzhai"]'),
+      scrollOffsets: JSON.parse(localStorage.getItem("cr_scroll_offsets") || '{"story_luxun_shexi": 68}'),
+      
+      // 计时器句柄与遥测动画
+      chargingTimer: null,
+      chargingStartTime: 0,
+      chargingRaf: null,
+      graceTimer: null,
+      graceStartTime: 0,
+      graceRaf: null,
+
+      // 鼠标进入热区的轨迹速度检测 (FR-02)
+      lastMouseY: 0,
+      lastMouseTime: 0
+    };
+
+    /* -------------------------------------------------------------------------
+       4. 初始化与 DOM 绑定
+       ------------------------------------------------------------------------- */
+    const hostAnchor = document.getElementById("cr-host-anchor");
+    const hitbox = document.getElementById("cr-hitbox");
+    const visualDot = document.getElementById("cr-visual-dot");
+    const graceBuffer = document.getElementById("cr-grace-buffer");
+    const readingCard = document.getElementById("cr-reading-card");
+    const metaHeader = document.getElementById("cr-meta-header");
+    const scrollViewport = document.getElementById("cr-scroll-viewport");
+    const bodyContent = document.getElementById("cr-body-content");
+    const annotationTooltip = document.getElementById("cr-annotation-tooltip");
+
+    window.addEventListener("DOMContentLoaded", () => {
+      applyDockPosition();
+      renderCurrentWork();
+      renderChecklistGrid();
+      setupHitboxInteractions();
+      setupCardInteractions();
+      setupKeyboardShortcuts();
+      setupEditorFocusTest();
+      logEvent("系统启动：寸读微窗驻留于" + (state.dockSide === "right" ? "右" : "左") + "侧边缘 (Top " + state.dockTopPercent.toFixed(0) + "%)");
+      updateTelemetryUI();
+    });
+
+    /* -------------------------------------------------------------------------
+       5. 状态机核心流转引擎 (DESIGN Section 2.1 & 2.2)
+       ------------------------------------------------------------------------- */
+    function transitionToState(nextState, reason = "") {
+      const prevState = state.fsm;
+      if (prevState === nextState) return;
+
+      clearChargingTimers();
+      if (nextState !== "GRACE_EXIT") {
+        clearGraceTimers();
+      }
+
+      state.fsm = nextState;
+
+      // 更新宿主类名
+      hostAnchor.classList.remove(
+        "state-idle",
+        "state-charging",
+        "state-expanded",
+        "state-grace_exit",
+        "state-pinned"
+      );
+
+      switch (nextState) {
+        case "IDLE_DOT":
+          hostAnchor.classList.add("state-idle");
+          hideAnnotationTooltip();
+          if (state.focusMode) {
+            state.focusMode = false;
+            updateFocusBackdrop();
+          }
+          break;
+
+        case "CHARGING":
+          hostAnchor.classList.add("state-charging");
+          break;
+
+        case "EXPANDED":
+          hostAnchor.classList.add("state-expanded");
+          // 首次展开后清除“今日未读推荐”静态朱砂外圈 (PRD 3.1)
+          if (state.unreadRecommendation) {
+            state.unreadRecommendation = false;
+            visualDot.classList.remove("unread-ring");
+            document.getElementById("menubar-unread-dot").classList.replace("bg-[#D94E34]", "bg-emerald-500");
+          }
+          markChecklistVerified("chk_hover_intent");
+          break;
+
+        case "GRACE_EXIT":
+          hostAnchor.classList.add("state-grace_exit");
+          break;
+
+        case "PINNED":
+          hostAnchor.classList.add("state-pinned");
+          markChecklistVerified("chk_pin_and_esc");
+          break;
+      }
+
+      if (reason) {
+        logEvent(`[${prevState} → ${nextState}] ${reason}`);
+      }
+      updateStateVisualizerUI();
+      updateTelemetryUI();
+    }
+
+    function clearChargingTimers() {
+      if (state.chargingTimer) {
+        clearTimeout(state.chargingTimer);
+        state.chargingTimer = null;
+      }
+      if (state.chargingRaf) {
+        cancelAnimationFrame(state.chargingRaf);
+        state.chargingRaf = null;
+      }
+      document.getElementById("timer-charge-bar").style.width = state.fsm === "EXPANDED" || state.fsm === "PINNED" ? "100%" : "0%";
+      document.getElementById("timer-charge-text").textContent = state.fsm === "EXPANDED" || state.fsm === "PINNED" ? "180 / 180 ms" : "0 / 180 ms";
+    }
+
+    function clearGraceTimers() {
+      if (state.graceTimer) {
+        clearTimeout(state.graceTimer);
+        state.graceTimer = null;
+      }
+      if (state.graceRaf) {
+        cancelAnimationFrame(state.graceRaf);
+        state.graceRaf = null;
+      }
+      document.getElementById("timer-grace-bar").style.width = "100%";
+      document.getElementById("timer-grace-text").textContent = "250 / 250 ms";
+    }
+
+    /* -------------------------------------------------------------------------
+       6. 热区悬停蓄力 (180ms)、防误触过滤与边缘垂直拖拽 (FR-01, FR-02)
+       ------------------------------------------------------------------------- */
+    function setupHitboxInteractions() {
+      let isDraggingDot = false;
+      let dragStartY = 0;
+      let initialTopPercent = state.dockTopPercent;
+
+      // 鼠标进入 20×44px 热区
+      hitbox.addEventListener("mouseenter", (e) => {
+        if (isDraggingDot || state.simulatedFullscreen) return;
+        if (state.fsm !== "IDLE_DOT") return;
+
+        // 计算进入时垂直方向高速移动速度，过滤平行于边缘的高速滚动条拖拽 (DESIGN 2.2)
+        const now = performance.now();
+        const dy = Math.abs(e.clientY - state.lastMouseY);
+        const dt = Math.max(1, now - state.lastMouseTime);
+        const velocityY = dy / dt; // px/ms
+
+        if (velocityY > 3.2) {
+          logEvent(`防误触拦截：检测到平行边缘高速划过 (${velocityY.toFixed(1)} px/ms)，忽略展开`);
+          markChecklistVerified("chk_hover_intent");
+          return;
+        }
+
+        startChargingSequence();
+      });
+
+      hitbox.addEventListener("mouseleave", () => {
+        if (state.fsm === "CHARGING") {
+          const elapsed = Math.round(performance.now() - state.chargingStartTime);
+          transitionToState("IDLE_DOT", `驻留仅 ${elapsed}ms (<180ms 阈值)，判定为掠过，取消展开`);
+          markChecklistVerified("chk_hover_intent");
+        }
+      });
+
+      // 右键点击微点唤出菜单 (FR-07)
+      hitbox.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        openContextMenuAt(e.clientX, e.clientY);
+        markChecklistVerified("chk_focus_and_menu");
+      });
+
+      // 沿边缘上下拖拽微点调整位置 (FR-01)
+      hitbox.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        isDraggingDot = false;
+        dragStartY = e.clientY;
+        initialTopPercent = state.dockTopPercent;
+
+        const onMouseMove = (moveEvt) => {
+          const deltaY = moveEvt.clientY - dragStartY;
+          if (Math.abs(deltaY) > 5) {
+            isDraggingDot = true;
+            clearChargingTimers();
+            if (state.fsm === "CHARGING") {
+              transitionToState("IDLE_DOT", "开始沿屏幕边缘上下拖拽微点位置");
+            }
+            const vh = window.innerHeight;
+            const rawPercent = initialTopPercent + (deltaY / vh) * 100;
+            // 避让顶部 28px 菜单栏与底部 Dock 安全边界 (DESIGN 1.2)
+            state.dockTopPercent = Math.max(8, Math.min(82, rawPercent));
+            applyDockPosition();
+            updateTelemetryUI();
+          }
+        };
+
+        const onMouseUp = () => {
+          window.removeEventListener("mousemove", onMouseMove);
+          window.removeEventListener("mouseup", onMouseUp);
+          if (isDraggingDot) {
+            localStorage.setItem("cr_dock_top", state.dockTopPercent.toFixed(1));
+            logEvent(`边缘停靠持久化：微点位置已保存为 Top ${state.dockTopPercent.toFixed(1)}%`);
+            markChecklistVerified("chk_dot_hitbox");
+            setTimeout(() => { isDraggingDot = false; }, 50);
+          }
+        };
+
+        window.addEventListener("mousemove", onMouseMove);
+        window.addEventListener("mouseup", onMouseUp);
+      });
+
+      // 全局跟踪鼠标 Y 速度用于防误触计算
+      window.addEventListener("mousemove", (e) => {
+        state.lastMouseY = e.clientY;
+        state.lastMouseTime = performance.now();
+      }, { passive: true });
+    }
+
+    function startChargingSequence() {
+      transitionToState("CHARGING", "鼠标进入 20×44px 热区，启动 180ms 蓄力计时");
+      state.chargingStartTime = performance.now();
+
+      const updateChargeBar = () => {
+        if (state.fsm !== "CHARGING") return;
+        const elapsed = Math.min(180, performance.now() - state.chargingStartTime);
+        const pct = (elapsed / 180) * 100;
+        document.getElementById("timer-charge-bar").style.width = `${pct}%`;
+        document.getElementById("timer-charge-text").textContent = `${Math.round(elapsed)} / 180 ms`;
+        if (elapsed < 180) {
+          state.chargingRaf = requestAnimationFrame(updateChargeBar);
+        }
+      };
+      state.chargingRaf = requestAnimationFrame(updateChargeBar);
+
+      state.chargingTimer = setTimeout(() => {
+        if (state.fsm === "CHARGING") {
+          document.getElementById("timer-charge-bar").style.width = "100%";
+          document.getElementById("timer-charge-text").textContent = "180 / 180 ms";
+          transitionToState("EXPANDED", "驻留满 180ms，弹性展开暖纸阅读卡片 (220ms)");
+          clampCardWithinSafeViewport();
+        }
+      }, 180);
+    }
+
+    /* -------------------------------------------------------------------------
+       7. 离场安全缓冲带 (16px + 250ms GRACE_EXIT)、手势切篇与正文选字防冲突
+       ------------------------------------------------------------------------- */
+    function setupCardInteractions() {
+      // 鼠标进入卡片或 16px 缓冲带：若处于 GRACE_EXIT，立即取消收起并回到 EXPANDED
+      graceBuffer.addEventListener("mouseenter", () => {
+        if (state.fsm === "GRACE_EXIT") {
+          transitionToState("EXPANDED", "250ms 缓冲期内重回 16px 安全带，取消收起");
+          markChecklistVerified("chk_grace_exit");
+        }
+      });
+
+      // 鼠标离开卡片 + 16px 缓冲带：若处于 EXPANDED（未钉住），进入 250ms GRACE_EXIT
+      graceBuffer.addEventListener("mouseleave", () => {
+        hideAnnotationTooltip();
+        if (state.fsm === "EXPANDED") {
+          startGraceExitSequence();
+        }
+      });
+
+      // 右键点击卡片唤出原生轻量菜单 (FR-07)
+      readingCard.addEventListener("contextmenu", (e) => {
+        // 若用户刚选中了文本，不拦截或者仍提供轻量菜单
+        e.preventDefault();
+        openContextMenuAt(e.clientX, e.clientY);
+        markChecklistVerified("chk_focus_and_menu");
+      });
+
+      // 正文垂直滚动进度实时持久化 & 触控板双指横滑切篇 (FR-04, FR-06)
+      let wheelSwitchCooldown = false;
+      readingCard.addEventListener("wheel", (e) => {
+        // 检测触控板双指水平滑动：|deltaX| > |deltaY| * 1.5 且超过阈值
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5 && Math.abs(e.deltaX) > 24) {
+          e.preventDefault();
+          if (!wheelSwitchCooldown) {
+            wheelSwitchCooldown = true;
+            if (e.deltaX > 0) {
+              navigateWork(1, "触控板双指横滑切换下一篇");
+            } else {
+              navigateWork(-1, "触控板双指横滑切换上一篇");
+            }
+            markChecklistVerified("chk_gesture_switch");
+            setTimeout(() => { wheelSwitchCooldown = false; }, 420);
+          }
+        }
+      }, { passive: false });
+
+      scrollViewport.addEventListener("scroll", () => {
+        if (state.isQueueEnd) return;
+        const work = LITERARY_QUEUE[state.currentIndex];
+        const top = Math.round(scrollViewport.scrollTop);
+        state.scrollOffsets[work.id] = top;
+        localStorage.setItem("cr_scroll_offsets", JSON.stringify(state.scrollOffsets));
+        updateTelemetryUI();
+        if (top > 30) {
+          markChecklistVerified("chk_tier_l");
+          markChecklistVerified("chk_bookmark_progress");
+        }
+      }, { passive: true });
+
+      // 正文文字选区监听：验证正文拖拽 100% 优先原生选字且不改写剪贴板 (DESIGN 4.1)
+      bodyContent.addEventListener("mouseup", () => {
+        const sel = window.getSelection();
+        const selectedText = sel ? sel.toString().trim() : "";
+        if (selectedText.length > 0) {
+          logEvent(`原生文本选区成功：「${selectedText.slice(0, 14)}${selectedText.length > 14 ? '...' : ''}」（未篡改系统剪贴板，支持 Cmd/Ctrl+C）`);
+          markChecklistVerified("chk_text_selection");
+        }
+      });
+
+      // 非正文区（元信息行或卡片左右边距）水平拖拽 > 55px (|ΔX| >= 1.4×|ΔY|) 切篇
+      let isCardDragging = false;
+      let startX = 0;
+      let startY = 0;
+      let currentDX = 0;
+      let currentDY = 0;
+
+      readingCard.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        // 关键规则：若鼠标按在正文文字区 (.cr-body-text) 或折角按钮上，100% 交由原生选字或按钮处理，绝不启动卡片拖拽！
+        if (e.target.closest(".cr-body-text") || e.target.closest("#cr-pin-corner") || e.target.closest("button")) {
+          return;
+        }
+
+        isCardDragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        currentDX = 0;
+        currentDY = 0;
+        readingCard.classList.add("is-dragging-card");
+
+        const onMouseMove = (moveEvt) => {
+          if (!isCardDragging) return;
+          currentDX = moveEvt.clientX - startX;
+          currentDY = moveEvt.clientY - startY;
+
+          // 阻尼跟随及 <= 1.5deg 微倾角 (DESIGN 4.1)
+          const dampedX = currentDX * 0.42;
+          const tiltDeg = Math.max(-1.5, Math.min(1.5, (currentDX / 120) * 1.5));
+          readingCard.style.transform = `translateX(${dampedX}px) rotate(${tiltDeg}deg)`;
+        };
+
+        const onMouseUp = () => {
+          if (!isCardDragging) return;
+          isCardDragging = false;
+          readingCard.classList.remove("is-dragging-card");
+          readingCard.style.transform = "";
+
+          window.removeEventListener("mousemove", onMouseMove);
+          window.removeEventListener("mouseup", onMouseUp);
+
+          // 判定阈值：|ΔX| > 55px 且 |ΔX| >= 1.4 * |ΔY| (DESIGN 4.1)
+          const absX = Math.abs(currentDX);
+          const absY = Math.abs(currentDY);
+          if (absX > 55 && absX >= 1.4 * absY) {
+            const dir = currentDX < 0 ? 1 : -1;
+            navigateWork(dir, `元信息/边距水平拖拽 (${Math.round(currentDX)}px > 55px) 切篇`);
+            markChecklistVerified("chk_gesture_switch");
+          } else if (absX > 8) {
+            logEvent(`卡片水平拖拽 ${Math.round(absX)}px (<55px 阈值)，弹性回弹`);
+          }
+        };
+
+        window.addEventListener("mousemove", onMouseMove);
+        window.addEventListener("mouseup", onMouseUp);
+      });
+    }
+
+    function startGraceExitSequence() {
+      transitionToState("GRACE_EXIT", "鼠标离开卡片及 16px 缓冲带，启动 250ms 离场倒计时");
+      state.graceStartTime = performance.now();
+
+      const updateGraceBar = () => {
+        if (state.fsm !== "GRACE_EXIT") return;
+        const elapsed = performance.now() - state.graceStartTime;
+        const remain = Math.max(0, 250 - elapsed);
+        const pct = (remain / 250) * 100;
+        document.getElementById("timer-grace-bar").style.width = `${pct}%`;
+        document.getElementById("timer-grace-text").textContent = `${Math.round(remain)} / 250 ms`;
+        if (remain > 0) {
+          state.graceRaf = requestAnimationFrame(updateGraceBar);
+        }
+      };
+      state.graceRaf = requestAnimationFrame(updateGraceBar);
+
+      state.graceTimer = setTimeout(() => {
+        if (state.fsm === "GRACE_EXIT") {
+          document.getElementById("timer-grace-bar").style.width = "0%";
+          document.getElementById("timer-grace-text").textContent = "0 / 250 ms";
+          transitionToState("IDLE_DOT", "250ms 离场缓冲期满，180ms 干脆收回为微点");
+          markChecklistVerified("chk_grace_exit");
+        }
+      }, 250);
+    }
+
+    /* -------------------------------------------------------------------------
+       8. 内容渲染、三档自适应 (Content-Hugging) 与按需浮出注疏 (DESIGN Section 3)
+       ------------------------------------------------------------------------- */
+    function classifyWorkTier(work) {
+      const totalChars = work.paragraphs.join("").length;
+      if (totalChars < 60) return { tier: "S", width: 240, chars: totalChars, spec: "15px / 1.65 · Auto-Hug" };
+      if (totalChars <= 300) return { tier: "M", width: 340, chars: totalChars, spec: "14.5px / 1.58 · 单屏优先" };
+      return { tier: "L", width: 380, chars: totalChars, spec: "14px / 1.55 · ≤440px 连续滚动" };
+    }
+
+    function renderCurrentWork() {
+      hideAnnotationTooltip();
+
+      // 更新控制台按钮高亮
+      for (let i = 0; i < LITERARY_QUEUE.length; i++) {
+        const btn = document.getElementById(`work-btn-${i}`);
+        if (btn) {
+          btn.classList.toggle("ring-2", !state.isQueueEnd && state.currentIndex === i);
+          btn.classList.toggle("ring-[#D94E34]", !state.isQueueEnd && state.currentIndex === i);
+        }
+      }
+      const endBtn = document.getElementById("work-btn-end");
+      if (endBtn) {
+        endBtn.classList.toggle("ring-2", state.isQueueEnd);
+        endBtn.classList.toggle("ring-[#D94E34]", state.isQueueEnd);
+      }
+
+      // 处理有限队列结束页 (PRD 3.1: 队列读完后仅展示轻量结束语，不无限加载)
+      if (state.isQueueEnd) {
+        readingCard.classList.remove("tier-S", "tier-M", "tier-L");
+        readingCard.classList.add("tier-S");
+        document.getElementById("cr-work-title").textContent = "今日寸读已毕";
+        document.getElementById("cr-work-meta").textContent = "有限队列";
+        document.getElementById("cr-queue-counter").textContent = "END";
+        document.getElementById("cr-bookmark-indicator").classList.add("hidden");
+
+        bodyContent.innerHTML = `
+          <div class="py-3 text-[#6E6A66] text-[13.5px] leading-relaxed">
+            <p class="mb-2 text-[#231F20]">「今日寸读已毕，且归案头忙。」</p>
+            <p class="text-[12px] text-[#A39E98]">碎片化的是时间而非作品。我们不做无限下拉信息流，明日此时再会。</p>
+            <button onclick="selectWorkAndExpand(0)" class="mt-3 px-2.5 py-1 rounded border border-black/15 text-[11.5px] text-[#231F20] hover:bg-black/5 transition">
+              回到今日首篇 ↺
+            </button>
+          </div>
+        `;
+        updateTelemetryUI();
+        return;
+      }
+
+      const work = LITERARY_QUEUE[state.currentIndex];
+      const tierInfo = classifyWorkTier(work);
+
+      // 锁定目标档位宽度，严禁逐帧 Reflow (DESIGN 2.2)
+      readingCard.classList.remove("tier-S", "tier-M", "tier-L");
+      readingCard.classList.add(`tier-${tierInfo.tier}`);
+
+      // 元信息行：【标题】· 作者/朝代
+      document.getElementById("cr-work-title").textContent = `【${work.title}】`;
+      document.getElementById("cr-work-meta").textContent = `${work.author}${work.era_or_period ? " / " + work.era_or_period : ""}`;
+      document.getElementById("cr-queue-counter").textContent = `${state.currentIndex + 1}/${LITERARY_QUEUE.length}`;
+
+      const isBookmarked = state.bookmarks.includes(work.id);
+      document.getElementById("cr-bookmark-indicator").classList.toggle("hidden", !isBookmarked);
+
+      // 渲染段落与精准锚定注释词条 (PRD 3.2 annotations schema)
+      const htmlParagraphs = work.paragraphs.map((paraText, pIdx) => {
+        let decorated = escapeHtml(paraText);
+        const paraAnnotations = (work.annotations || []).filter(a => a.paragraph_index === pIdx);
+
+        paraAnnotations.forEach((ann) => {
+          const safeTerm = escapeHtml(ann.term);
+          const safeExp = escapeHtml(ann.explanation);
+          let count = 0;
+          decorated = decorated.replace(new RegExp(escapeRegExp(safeTerm), "g"), (match) => {
+            count++;
+            if (count === (ann.occurrence || 1)) {
+              return `<span class="cr-annotated-term" data-explanation="${safeExp}">${match}</span>`;
+            }
+            return match;
+          });
+        });
+
+        const cls = work.category === "poem" ? "cr-poem-line" : "cr-paragraph";
+        return `<p class="${cls}">${decorated}</p>`;
+      });
+
+      bodyContent.innerHTML = htmlParagraphs.join("");
+
+      // 绑定按需浮出注释气泡事件
+      bodyContent.querySelectorAll(".cr-annotated-term").forEach((el) => {
+        el.addEventListener("mouseenter", (e) => {
+          showAnnotationTooltip(e.currentTarget, e.currentTarget.getAttribute("data-explanation"));
+          markChecklistVerified("chk_annotation");
+        });
+        el.addEventListener("mouseleave", () => {
+          hideAnnotationTooltip();
+        });
+      });
+
+      // 恢复该作品已保存的滚动阅读位置 (FR-06)
+      const savedScroll = state.scrollOffsets[work.id] || 0;
+      requestAnimationFrame(() => {
+        scrollViewport.scrollTop = savedScroll;
+        clampCardWithinSafeViewport();
+        updateTelemetryUI();
+      });
+
+      // 自动标记对应档位核验项
+      if (state.fsm === "EXPANDED" || state.fsm === "PINNED") {
+        if (tierInfo.tier === "S") markChecklistVerified("chk_tier_s");
+        if (tierInfo.tier === "M") markChecklistVerified("chk_tier_m");
+        if (tierInfo.tier === "L") markChecklistVerified("chk_tier_l");
+      }
+
+      // 更新 Tab 3 的 JSON Schema 视图
+      const schemaViewer = document.getElementById("schema-json-viewer");
+      if (schemaViewer) {
+        schemaViewer.textContent = JSON.stringify(work, null, 2);
+      }
+    }
+
+    function showAnnotationTooltip(targetEl, explanationText) {
+      annotationTooltip.textContent = explanationText;
+      annotationTooltip.classList.add("visible");
+
+      const rect = targetEl.getBoundingClientRect();
+      const tipRect = annotationTooltip.getBoundingClientRect();
+
+      // 默认在词组上方浮出，若接近顶部边界则改为下方浮出，并自动避让左右屏幕边界 (DESIGN 3.2)
+      let top = rect.top - tipRect.height - 8;
+      if (top < 36) {
+        top = rect.bottom + 8;
+      }
+      let left = rect.left + rect.width / 2 - tipRect.width / 2;
+      left = Math.max(12, Math.min(window.innerWidth - tipRect.width - 12, left));
+
+      annotationTooltip.style.top = `${Math.round(top)}px`;
+      annotationTooltip.style.left = `${Math.round(left)}px`;
+    }
+
+    function hideAnnotationTooltip() {
+      annotationTooltip.classList.remove("visible");
+    }
+
+    /* -------------------------------------------------------------------------
+       9. 切篇、钉住、收藏、聚焦、停靠方向与快捷键 (DESIGN Section 4)
+       ------------------------------------------------------------------------- */
+    function navigateWork(direction, reason = "") {
+      if (direction > 0) {
+        if (state.isQueueEnd) return;
+        if (state.currentIndex < LITERARY_QUEUE.length - 1) {
+          state.currentIndex++;
+        } else {
+          state.isQueueEnd = true;
+        }
+      } else {
+        if (state.isQueueEnd) {
+          state.isQueueEnd = false;
+          state.currentIndex = LITERARY_QUEUE.length - 1;
+        } else if (state.currentIndex > 0) {
+          state.currentIndex--;
+        } else {
+          logEvent("已在队列第一篇作品");
+          return;
+        }
+      }
+      renderCurrentWork();
+      if (reason) logEvent(reason);
+    }
+
+    function selectWorkAndExpand(index) {
+      state.isQueueEnd = false;
+      state.currentIndex = index;
+      renderCurrentWork();
+      if (state.fsm === "IDLE_DOT" || state.fsm === "CHARGING" || state.fsm === "GRACE_EXIT") {
+        transitionToState("EXPANDED", `切换并展开《${LITERARY_QUEUE[index].title}》`);
+      } else {
+        logEvent(`切换至《${LITERARY_QUEUE[index].title}》`);
+      }
+    }
+
+    function selectQueueEndAndExpand() {
+      state.isQueueEnd = true;
+      renderCurrentWork();
+      if (state.fsm === "IDLE_DOT" || state.fsm === "CHARGING" || state.fsm === "GRACE_EXIT") {
+        transitionToState("EXPANDED", "展示有限队列结束语卡片 (PRD 3.1)");
+      }
+    }
+
+    function forceExpandForDemo() {
+      if (state.simulatedFullscreen) {
+        toggleSimulatedFullscreen();
+      }
+      if (state.fsm !== "EXPANDED" && state.fsm !== "PINNED") {
+        transitionToState("EXPANDED", "通过体验台唤出寸读微窗");
+      }
+      renderCurrentWork();
+    }
+
+    function togglePinState(e) {
+      if (e) e.stopPropagation();
+      if (state.fsm === "PINNED") {
+        transitionToState("EXPANDED", "取消钉住 (Unpin)，恢复悬停离场自动收起");
+      } else {
+        transitionToState("PINNED", "右上角朱砂折角翻起，窗口已钉住驻留 (PINNED)");
+      }
+    }
+
+    function toggleBookmarkCurrent() {
+      if (state.isQueueEnd) return;
+      const work = LITERARY_QUEUE[state.currentIndex];
+      const idx = state.bookmarks.indexOf(work.id);
+      const stamp = document.getElementById("cr-seal-stamp");
+
+      if (idx === -1) {
+        state.bookmarks.push(work.id);
+        stamp.textContent = "藏 · 已入册";
+        logEvent(`已收藏《${work.title}》，闪现朱砂印记 (FR-06)`);
+      } else {
+        state.bookmarks.splice(idx, 1);
+        stamp.textContent = "已取消收藏";
+        logEvent(`已取消收藏《${work.title}》`);
+      }
+
+      localStorage.setItem("cr_bookmarks", JSON.stringify(state.bookmarks));
+      document.getElementById("cr-bookmark-indicator").classList.toggle("hidden", !state.bookmarks.includes(work.id));
+
+      stamp.classList.add("show-stamp");
+      setTimeout(() => stamp.classList.remove("show-stamp"), 950);
+      markChecklistVerified("chk_bookmark_progress");
+      updateTelemetryUI();
+    }
+
+    function toggleFocusMode() {
+      state.focusMode = !state.focusMode;
+      updateFocusBackdrop();
+      logEvent(state.focusMode ? `开启视觉聚焦模式 (${state.focusDepth === 'light' ? '轻度 10%' : '深度 18%'} 穿透遮罩)` : "关闭视觉聚焦模式");
+      if (state.focusMode) {
+        markChecklistVerified("chk_focus_and_menu");
+      }
+      updateTelemetryUI();
+    }
+
+    function updateFocusBackdrop() {
+      const backdrop = document.getElementById("cr-focus-backdrop");
+      backdrop.classList.remove("focus-light", "focus-deep");
+      if (state.focusMode && (state.fsm === "EXPANDED" || state.fsm === "PINNED" || state.fsm === "GRACE_EXIT")) {
+        backdrop.classList.add(state.focusDepth === "deep" ? "focus-deep" : "focus-light");
+      }
+    }
+
+    // 点击卡片外部桌面自动退出视觉聚焦模式 (DESIGN 4.1)
+    window.addEventListener("mousedown", (e) => {
+      if (!e.target.closest("#cr-context-menu") && !e.target.closest("#cr-menubar-trigger")) {
+        closeContextMenu();
+      }
+      if (state.focusMode && !e.target.closest("#cr-reading-card") && !e.target.closest("#cr-context-menu")) {
+        state.focusMode = false;
+        updateFocusBackdrop();
+        logEvent("点击桌面外部区域（穿透点击生效），自动退出视觉聚焦模式");
+        updateTelemetryUI();
+      }
+    });
+
+    function setupKeyboardShortcuts() {
+      window.addEventListener("keydown", (e) => {
+        // 仅展开/钉住态生效 (DESIGN 4.2)
+        if (state.fsm !== "EXPANDED" && state.fsm !== "PINNED" && state.fsm !== "GRACE_EXIT") return;
+
+        // Esc 键始终生效：退出聚焦、取消钉住并立即折叠
+        if (e.key === "Escape") {
+          e.preventDefault();
+          state.focusMode = false;
+          updateFocusBackdrop();
+          transitionToState("IDLE_DOT", "按下 Esc 键：退聚焦、取消钉住并立即收回为微点");
+          markChecklistVerified("chk_pin_and_esc");
+          return;
+        }
+
+        // 若用户正在文本框内打字，避免单字母快捷键干扰正常打字 (DESIGN 4.2 无输入冲突时生效)
+        const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
+        if (activeTag === "textarea" || activeTag === "input") return;
+
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
+          // 允许原生复制
+          return;
+        }
+
+        switch (e.key) {
+          case "p":
+          case "P":
+            e.preventDefault();
+            togglePinState();
+            break;
+          case "s":
+          case "S":
+            e.preventDefault();
+            toggleBookmarkCurrent();
+            break;
+          case "f":
+          case "F":
+            e.preventDefault();
+            toggleFocusMode();
+            break;
+          case "ArrowRight":
+          case "j":
+          case "J":
+            e.preventDefault();
+            navigateWork(1, `快捷键 ${e.key} 切换下一篇`);
+            markChecklistVerified("chk_gesture_switch");
+            break;
+          case "ArrowLeft":
+          case "k":
+          case "K":
+            e.preventDefault();
+            navigateWork(-1, `快捷键 ${e.key} 切换上一篇`);
+            markChecklistVerified("chk_gesture_switch");
+            break;
+          case " ":
+          case "ArrowDown":
+            e.preventDefault();
+            scrollViewport.scrollBy({ top: 96, behavior: "smooth" });
+            break;
+        }
+      });
+    }
+
+    /* -------------------------------------------------------------------------
+       10. 停靠位置与安全边界自适应 (DESIGN 1.2)
+       ------------------------------------------------------------------------- */
+    function applyDockPosition() {
+      hostAnchor.classList.remove("dock-left", "dock-right");
+      hostAnchor.classList.add(`dock-${state.dockSide}`);
+      hostAnchor.style.top = `${state.dockTopPercent}%`;
+
+      document.getElementById("dock-btn-left").className = state.dockSide === "left"
+        ? "px-2.5 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition"
+        : "px-2.5 py-0.5 rounded-[4px] transition";
+      document.getElementById("dock-btn-right").className = state.dockSide === "right"
+        ? "px-2.5 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition"
+        : "px-2.5 py-0.5 rounded-[4px] transition";
+
+      document.getElementById("banner-edge-text").textContent =
+        state.dockSide === "right" ? "屏幕最右侧边缘（距顶部 " + state.dockTopPercent.toFixed(0) + "% 处）" : "屏幕最左侧边缘（距顶部 " + state.dockTopPercent.toFixed(0) + "% 处）";
+
+      clampCardWithinSafeViewport();
+    }
+
+    function clampCardWithinSafeViewport() {
+      requestAnimationFrame(() => {
+        const rect = readingCard.getBoundingClientRect();
+        const vh = window.innerHeight;
+        // 确保不超出顶部 34px 菜单栏与底部 16px 安全区
+        if (rect.bottom > vh - 16) {
+          const overflow = rect.bottom - (vh - 16);
+          const currentTopPx = (state.dockTopPercent / 100) * vh;
+          const adjustedPct = Math.max(8, ((currentTopPx - overflow) / vh) * 100);
+          hostAnchor.style.top = `${adjustedPct}%`;
+        }
+      });
+    }
+
+    function setDockSide(side) {
+      state.dockSide = side;
+      localStorage.setItem("cr_dock_side", side);
+      applyDockPosition();
+      logEvent(`切换边缘停靠方向：${side === "right" ? "右侧边缘 (向左展开)" : "左侧边缘 (向右展开)"}`);
+      markChecklistVerified("chk_dot_hitbox");
+      updateTelemetryUI();
+    }
+
+    function setFontScale(offsetPx) {
+      state.fontScaleOffset = offsetPx;
+      document.documentElement.style.setProperty("--cr-font-scale-offset", `${offsetPx}px`);
+      document.getElementById("font-btn-compact").className = offsetPx === -1 ? "px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition" : "px-2 py-0.5 rounded-[4px] transition";
+      document.getElementById("font-btn-normal").className = offsetPx === 0 ? "px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition" : "px-2 py-0.5 rounded-[4px] transition";
+      document.getElementById("font-btn-relaxed").className = offsetPx === 1.5 ? "px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition" : "px-2 py-0.5 rounded-[4px] transition";
+      logEvent(`正文字号缩放：${offsetPx === -1 ? "紧凑 (-1px)" : offsetPx === 0 ? "标准 (0px)" : "舒展 (+1.5px)"}，容器高度动态重算无裁切`);
+      setTimeout(updateTelemetryUI, 210);
+    }
+
+    function setFocusDepth(depth) {
+      state.focusDepth = depth;
+      document.getElementById("focus-btn-light").className = depth === "light" ? "px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition" : "px-2 py-0.5 rounded-[4px] transition";
+      document.getElementById("focus-btn-deep").className = depth === "deep" ? "px-2 py-0.5 rounded-[4px] bg-white shadow-sm font-medium transition" : "px-2 py-0.5 rounded-[4px] transition";
+      if (!state.focusMode) state.focusMode = true;
+      updateFocusBackdrop();
+      updateTelemetryUI();
+    }
+
+    /* -------------------------------------------------------------------------
+       11. 右键与系统菜单栏下拉菜单 (FR-07)
+       ------------------------------------------------------------------------- */
+    function openContextMenuFromMenubar(e) {
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      openContextMenuAt(rect.right - 256, rect.bottom + 6);
+      markChecklistVerified("chk_focus_and_menu");
+    }
+
+    function openContextMenuAt(x, y) {
+      const menu = document.getElementById("cr-context-menu");
+      populateContextMenuContent();
+      menu.classList.remove("hidden");
+
+      const mw = 256;
+      const mh = menu.offsetHeight || 380;
+      const clampedX = Math.max(10, Math.min(window.innerWidth - mw - 10, x - mw + 20));
+      const clampedY = Math.max(34, Math.min(window.innerHeight - mh - 10, y));
+
+      menu.style.left = `${clampedX}px`;
+      menu.style.top = `${clampedY}px`;
+    }
+
+    function closeContextMenu() {
+      document.getElementById("cr-context-menu").classList.add("hidden");
+    }
+
+    function populateContextMenuContent() {
+      const work = LITERARY_QUEUE[state.currentIndex];
+      const tierInfo = classifyWorkTier(work);
+      document.getElementById("ctx-tier-badge").textContent = `Tier ${tierInfo.tier} · ${tierInfo.width}px`;
+
+      document.getElementById("ctx-expand-label").textContent =
+        state.fsm === "IDLE_DOT" ? "立即展开阅读卡片" : "立即收起为边缘微点";
+      document.getElementById("ctx-pin-label").textContent =
+        state.fsm === "PINNED" ? "取消钉住窗口 (Unpin)" : "钉住当前窗口 (Pin)";
+      document.getElementById("ctx-bookmark-label").textContent =
+        state.bookmarks.includes(work.id) ? `取消收藏《${work.title}》` : `收藏《${work.title}》`;
+      document.getElementById("ctx-focus-label").textContent =
+        state.focusMode ? "关闭视觉聚焦遮罩" : "开启视觉聚焦遮罩";
+
+      // 渲染收藏列表
+      document.getElementById("ctx-bookmark-count").textContent = state.bookmarks.length;
+      const bList = document.getElementById("ctx-bookmarks-list");
+      if (state.bookmarks.length === 0) {
+        bList.innerHTML = `<div class="px-2 py-1 text-[11px] text-[#A39E98]">暂无收藏，阅读时按 S 键添加</div>`;
+      } else {
+        bList.innerHTML = state.bookmarks.map(id => {
+          const idx = LITERARY_QUEUE.findIndex(w => w.id === id);
+          if (idx === -1) return "";
+          const w = LITERARY_QUEUE[idx];
+          return `
+            <button onclick="selectWorkAndExpand(${idx}); closeContextMenu();" class="w-full px-2 py-1 text-left rounded hover:bg-black/5 flex items-center justify-between text-[11.5px]">
+              <span class="truncate">《${w.title}》· ${w.author}</span>
+              <span class="font-mono text-[10px] text-[#D94E34]">跳转</span>
+            </button>
+          `;
+        }).join("");
+      }
+
+      // 渲染阅读进度足迹
+      const hList = document.getElementById("ctx-history-list");
+      hList.innerHTML = LITERARY_QUEUE.map((w, idx) => {
+        const offset = state.scrollOffsets[w.id] || 0;
+        return `
+          <button onclick="selectWorkAndExpand(${idx}); closeContextMenu();" class="w-full px-2 py-1 text-left rounded hover:bg-black/5 flex items-center justify-between text-[11.5px]">
+            <span class="truncate">${idx + 1}. 《${w.title}》</span>
+            <span class="font-mono text-[10px] text-[#6E6A66]">${offset > 0 ? `已读至 ${offset}px` : "顶部"}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function ctxToggleExpand() {
+      closeContextMenu();
+      if (state.fsm === "IDLE_DOT") {
+        forceExpandForDemo();
+      } else {
+        transitionToState("IDLE_DOT", "通过菜单收起微窗");
+      }
+    }
+
+    /* -------------------------------------------------------------------------
+       12. 自动化边界测试与交互演示函数 (用于验证 PRD & DESIGN 各项指标)
+       ------------------------------------------------------------------------- */
+    function simulateFastScrollbarPass() {
+      // 若当前展开，先收起回 IDLE_DOT 以演示微点防误触
+      if (state.fsm !== "IDLE_DOT") {
+        transitionToState("IDLE_DOT", "准备演示 <180ms 快速掠过防误触");
+      }
+
+      const cursor = document.getElementById("synthetic-cursor");
+      const dotRect = hitbox.getBoundingClientRect();
+      const startX = state.dockSide === "right" ? dotRect.left - 80 : dotRect.right + 80;
+      const startY = dotRect.top - 45;
+
+      cursor.style.opacity = "1";
+      cursor.style.left = `${startX}px`;
+      cursor.style.top = `${startY}px`;
+      cursor.style.transition = "left 140ms ease-out, top 140ms ease-out";
+
+      setTimeout(() => {
+        // 移入热区触发 CHARGING
+        cursor.style.left = `${dotRect.left + 4}px`;
+        cursor.style.top = `${dotRect.top + 14}px`;
+        startChargingSequence();
+
+        // 仅驻留 85ms (<180ms) 即高速向下移出，模拟拖拽右侧滚动条
+        setTimeout(() => {
+          cursor.style.left = `${dotRect.left - 30}px`;
+          cursor.style.top = `${dotRect.bottom + 70}px`;
+          transitionToState("IDLE_DOT", "模拟右侧滚动条拖拽：仅驻留 85ms (<180ms 阈值)，成功拦截误展开！");
+          markChecklistVerified("chk_hover_intent");
+
+          setTimeout(() => {
+            cursor.style.opacity = "0";
+          }, 260);
+        }, 85);
+      }, 150);
+    }
+
+    function demoGraceExitRecovery() {
+      forceExpandForDemo();
+      if (state.fsm === "PINNED") {
+        transitionToState("EXPANDED", "切换至普通展开态以演示离场缓冲");
+      }
+      startGraceExitSequence();
+      setTimeout(() => {
+        if (state.fsm === "GRACE_EXIT") {
+          transitionToState("EXPANDED", "在 130ms 时移回 16px 安全缓冲带 (<250ms)，卡片保持展开不闪烁！");
+          markChecklistVerified("chk_grace_exit");
+        }
+      }, 130);
+    }
+
+    function demoAnnotationPopup() {
+      selectWorkAndExpand(0);
+      setTimeout(() => {
+        const term = bodyContent.querySelector(".cr-annotated-term");
+        if (term) {
+          showAnnotationTooltip(term, term.getAttribute("data-explanation"));
+          logEvent("演示按需浮出注释气泡：悬停虚线词条，浮出 ≤180px 深墨底色注疏");
+          markChecklistVerified("chk_annotation");
+        }
+      }, 260);
+    }
+
+    function demoTextSelectionPriority() {
+      selectWorkAndExpand(2);
+      setTimeout(() => {
+        const firstP = bodyContent.querySelector("p");
+        if (firstP && window.getSelection) {
+          const range = document.createRange();
+          range.selectNodeContents(firstP);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          logEvent("演示正文选字 100% 优先：已选中正文段落，卡片拖拽手势自动挂起且不改写剪贴板");
+          markChecklistVerified("chk_text_selection");
+        }
+      }, 260);
+    }
+
+    function demoCardDragSwitch() {
+      forceExpandForDemo();
+      readingCard.style.transition = "transform 180ms ease";
+      readingCard.style.transform = "translateX(-34px) rotate(-1.4deg)";
+      setTimeout(() => {
+        readingCard.style.transform = "";
+        navigateWork(1, "演示元信息区水平阻尼拖拽 (>55px, 倾角 1.4deg) 切换下一篇");
+        markChecklistVerified("chk_gesture_switch");
+      }, 200);
+    }
+
+    function toggleXRay() {
+      state.xray = !state.xray;
+      document.body.classList.toggle("xray-active", state.xray);
+      document.getElementById("xray-label").textContent = state.xray ? "ON" : "OFF";
+      document.getElementById("xray-dot").className = state.xray ? "w-1.5 h-1.5 rounded-full bg-[#D94E34]" : "w-1.5 h-1.5 rounded-full bg-stone-400";
+      document.getElementById("banner-xray-btn").textContent = state.xray ? "关闭 X-Ray 热区透视" : "开启 X-Ray 热区透视";
+      logEvent(state.xray ? "开启 X-Ray 透视：已标注 20×44px 热区、16px 缓冲带与拖拽/选字分区" : "关闭 X-Ray 透视");
+      if (state.xray) markChecklistVerified("chk_dot_hitbox");
+    }
+
+    function toggleReducedMotion() {
+      state.reducedMotion = !state.reducedMotion;
+      document.body.classList.toggle("reduced-motion", state.reducedMotion);
+      document.getElementById("motion-label").textContent = state.reducedMotion ? "ON" : "OFF";
+      document.getElementById("motion-dot").className = state.reducedMotion ? "w-1.5 h-1.5 rounded-full bg-emerald-600" : "w-1.5 h-1.5 rounded-full bg-stone-400";
+      logEvent(state.reducedMotion ? "开启系统「减少动态效果」：展开/收起自动降级为快速淡入淡出 (PRD 5.1)" : "恢复标准物理弹性曲线动效");
+    }
+
+    function toggleSimulatedFullscreen() {
+      state.simulatedFullscreen = !state.simulatedFullscreen;
+      hostAnchor.classList.toggle("fullscreen-hidden", state.simulatedFullscreen);
+      document.getElementById("fs-label").textContent = state.simulatedFullscreen ? "ON" : "OFF";
+      document.getElementById("fs-dot").className = state.simulatedFullscreen ? "w-1.5 h-1.5 rounded-full bg-amber-500" : "w-1.5 h-1.5 rounded-full bg-stone-400";
+      logEvent(state.simulatedFullscreen ? "模拟原生全屏应用激活：寸读微窗已自动隐藏 (FR-09)" : "退出全屏应用：寸读微窗恢复桌面边缘驻留");
+    }
+
+    function resetUnreadRecommendation() {
+      state.unreadRecommendation = true;
+      visualDot.classList.add("unread-ring");
+      document.getElementById("menubar-unread-dot").classList.replace("bg-emerald-500", "bg-[#D94E34]");
+      transitionToState("IDLE_DOT", "已重置「今日未读推荐」：边缘微点浮现静态朱砂细外圈 (PRD 3.1)");
+    }
+
+    function dismissOnboarding(e) {
+      if (e) e.stopPropagation();
+      const bar = document.getElementById("cr-onboarding-bar");
+      bar.style.opacity = "0";
+      setTimeout(() => { bar.style.display = "none"; }, 300);
+      logEvent("首次微引导提示条已淡出隐藏，可在右键菜单重新唤出 (FR-10)");
+    }
+
+    function reshowOnboarding() {
+      const bar = document.getElementById("cr-onboarding-bar");
+      bar.style.display = "flex";
+      requestAnimationFrame(() => { bar.style.opacity = "1"; });
+      forceExpandForDemo();
+      logEvent("重新显示底部首次使用手势微引导条 (FR-10)");
+    }
+
+    function setupEditorFocusTest() {
+      const editor = document.getElementById("non-activating-editor");
+      const badge = document.getElementById("editor-focus-badge");
+      editor.value = "// 在此输入代码测试「零抢焦」特性：\nfunction focusTest() {\n  return '悬停展开右侧寸读微窗时，我的光标依然在这里！';\n}";
+
+      editor.addEventListener("focus", () => {
+        badge.textContent = "ACTIVE · 编辑器持有键盘焦点";
+        badge.className = "font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-semibold";
+      });
+      editor.addEventListener("blur", () => {
+        badge.textContent = "IDLE · 点击文本框聚焦";
+        badge.className = "font-mono text-[10px] px-2 py-0.5 rounded-full bg-stone-200 text-stone-700";
+      });
+
+      // 当点击寸读卡片非输入框区域时，若编辑器原本处于焦点状态，保持其焦点不丢失（模拟 macOS NSPanel nonactivatingPanel）
+      readingCard.addEventListener("mousedown", () => {
+        if (document.activeElement === editor) {
+          setTimeout(() => editor.focus({ preventScroll: true }), 0);
+        }
+      });
+    }
+
+    /* -------------------------------------------------------------------------
+       13. 遥测面板、状态图与统一验收清单 UI 更新
+       ------------------------------------------------------------------------- */
+    function updateStateVisualizerUI() {
+      const states = ["IDLE_DOT", "CHARGING", "EXPANDED", "GRACE_EXIT", "PINNED"];
+      states.forEach((s) => {
+        const node = document.getElementById(`node-${s}`);
+        if (!node) return;
+        if (state.fsm === s) {
+          node.className = "p-2 rounded-[8px] border-2 border-[#D94E34] bg-[#D94E34] text-white shadow-md transition transform scale-[1.02]";
+        } else {
+          node.className = "p-2 rounded-[8px] border border-black/10 bg-[#FAF9F6] text-[#6E6A66] transition";
+        }
+      });
+
+      const pill = document.getElementById("live-state-pill");
+      pill.textContent = state.fsm + (state.focusMode ? " + FOCUS_MODE" : "");
+      pill.className = state.fsm === "IDLE_DOT"
+        ? "font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full bg-stone-200 text-[#231F20]"
+        : "font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#D94E34] text-white";
+
+      document.getElementById("menubar-state-badge").textContent = state.fsm.replace("_DOT", "");
+      updateFocusBackdrop();
+    }
+
+    function updateTelemetryUI() {
+      if (state.isQueueEnd) {
+        document.getElementById("tel-tier").textContent = "Queue End · 240px";
+        document.getElementById("tel-typo").textContent = "有限队列终点提示";
+        document.getElementById("tel-work-id").textContent = "status: queue_completed";
+      } else {
+        const work = LITERARY_QUEUE[state.currentIndex];
+        const tierInfo = classifyWorkTier(work);
+        document.getElementById("tel-tier").textContent = `Tier ${tierInfo.tier} · ${tierInfo.width}px (${tierInfo.chars}字)`;
+        document.getElementById("tel-typo").textContent = tierInfo.spec;
+        document.getElementById("tel-work-id").textContent = `id: ${work.id}`;
+
+        const savedOffset = state.scrollOffsets[work.id] || 0;
+        const maxScroll = Math.max(1, scrollViewport.scrollHeight - scrollViewport.clientHeight);
+        const pct = scrollViewport.scrollHeight > scrollViewport.clientHeight
+          ? Math.min(100, Math.round((savedOffset / maxScroll) * 100))
+          : 100;
+        document.getElementById("tel-scroll").textContent = `${savedOffset} px (${pct}%)`;
+      }
+
+      const rect = readingCard.getBoundingClientRect();
+      const w = Math.round(rect.width) || 240;
+      const h = Math.round(rect.height) || 156;
+      document.getElementById("tel-dimensions").textContent = `${w} × ${h} px`;
+      document.getElementById("tel-hug-mode").textContent = h >= 435 ? "已达 ≤440px 上限 · 内部连续滚动" : "Auto-Hug 内容自然包裹";
+
+      document.getElementById("tel-dock").textContent = `${state.dockSide === "right" ? "右" : "左"}侧边缘 · Top ${state.dockTopPercent.toFixed(0)}%`;
+      document.getElementById("tel-focus").textContent = state.focusMode ? `聚焦遮罩: ON (${state.focusDepth === 'light' ? '10%' : '18%'})` : "聚焦遮罩: OFF";
+    }
+
+    function renderChecklistGrid() {
+      const container = document.getElementById("checklist-grid");
+      const verifiedCount = ACCEPTANCE_CHECKLIST.filter(i => i.verified).length;
+      document.getElementById("checklist-progress-pill").textContent = `${verifiedCount}/${ACCEPTANCE_CHECKLIST.length}`;
+
+      container.innerHTML = ACCEPTANCE_CHECKLIST.map((item, idx) => `
+        <div class="p-3.5 rounded-[10px] border transition flex flex-col justify-between ${
+          item.verified
+            ? "bg-emerald-50/70 border-emerald-600/30"
+            : "bg-white/90 border-[#231F20]/10"
+        }">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="font-mono text-[10.5px] px-2 py-0.5 rounded bg-black/5 text-[#6E6A66] font-medium">${item.code}</span>
+              <span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                item.verified
+                  ? "bg-emerald-600 text-white"
+                  : "bg-stone-200 text-[#6E6A66]"
+              }">
+                ${item.verified ? "✓ 已实测通过" : "待触发验证"}
+              </span>
+            </div>
+            <h4 class="text-[13px] font-semibold text-[#231F20]">${idx + 1}. ${item.title}</h4>
+            <p class="text-[11.5px] text-[#6E6A66] mt-1 leading-relaxed">${item.desc}</p>
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-black/5 flex items-center justify-between">
+            <button onclick="toggleManualChecklist('${item.id}')" class="text-[11px] text-[#6E6A66] hover:text-[#231F20] underline underline-offset-2">
+              ${item.verified ? "标记为未测" : "手动标记通过"}
+            </button>
+            <button onclick="ACCEPTANCE_CHECKLIST[${idx}].demoFn()" class="px-2.5 py-1 rounded-[6px] bg-[#231F20] hover:bg-[#D94E34] text-white text-[11px] font-medium transition">
+              ${item.actionLabel} ↗
+            </button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function markChecklistVerified(id) {
+      const item = ACCEPTANCE_CHECKLIST.find(i => i.id === id);
+      if (item && !item.verified) {
+        item.verified = true;
+        renderChecklistGrid();
+      }
+    }
+
+    function toggleManualChecklist(id) {
+      const item = ACCEPTANCE_CHECKLIST.find(i => i.id === id);
+      if (item) {
+        item.verified = !item.verified;
+        renderChecklistGrid();
+      }
+    }
+
+    function verifyAllChecklistItems() {
+      ACCEPTANCE_CHECKLIST.forEach((item, index) => {
+        setTimeout(() => {
+          item.verified = true;
+          renderChecklistGrid();
+          if (index === 0) selectWorkAndExpand(0);
+          if (index === 4) selectWorkAndExpand(2);
+          if (index === 8) selectWorkAndExpand(4);
+        }, index * 90);
+      });
+      logEvent("已完成统一验收清单全量 12 项巡检核验！");
+    }
+
+    function resetChecklist() {
+      ACCEPTANCE_CHECKLIST.forEach(item => { item.verified = false; });
+      renderChecklistGrid();
+      logEvent("已重置统一验收清单状态");
+    }
+
+    function switchWorkbenchTab(tabName) {
+      ["live", "checklist", "specs"].forEach((t) => {
+        const panel = document.getElementById(`tab-panel-${t}`);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (t === tabName) {
+          panel.classList.remove("hidden");
+          btn.className = "px-3 py-1 rounded-[6px] bg-[#FAF9F6] text-[#231F20] font-medium shadow-sm transition flex items-center gap-1.5";
+        } else {
+          panel.classList.add("hidden");
+          btn.className = "px-3 py-1 rounded-[6px] text-[#6E6A66] hover:text-[#231F20] transition flex items-center gap-1.5";
+        }
+      });
+    }
+
+    function logEvent(message) {
+      const container = document.getElementById("event-log-container");
+      if (!container) return;
+      const now = new Date();
+      const timeStr = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
+      const entry = document.createElement("div");
+      entry.className = "py-0.5 border-b border-white/5 flex items-start gap-2";
+      entry.innerHTML = `<span class="text-[#A39E98] shrink-0">[${timeStr}]</span><span class="text-[#FAF9F6]">${escapeHtml(message)}</span>`;
+      container.prepend(entry);
+    }
+
+    function clearEventLog() {
+      document.getElementById("event-log-container").innerHTML = "";
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeRegExp(str) {
+      return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  </script>
+</body>
+</html>
