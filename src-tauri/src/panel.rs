@@ -165,6 +165,8 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
 
     let panel = window.to_panel::<CunduPanel>()?;
     panel.set_floating_panel(true); // NSFloatingWindowLevel
+    // 【诊断】设置前回读（tao 创建时的初始行为位）
+    diag_log(&format!("behavior before set: {:?}", panel.as_panel().collectionBehavior()));
     panel.set_collection_behavior(
         // CanJoinAllSpaces + FullScreenAuxiliary：常规与全屏空间均可见（FR-09 决议变更）
         CollectionBehavior::new()
@@ -172,6 +174,8 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             .full_screen_auxiliary()
             .value(),
     );
+    // 【诊断】设置后回读
+    diag_log(&format!("behavior after set: {:?}", panel.as_panel().collectionBehavior()));
     panel.set_hides_on_deactivate(false);
     panel.set_transparent(true);
     panel.set_has_shadow(false);
@@ -196,10 +200,11 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             panel2
                 .as_panel()
                 .setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
-            eprintln!(
-                "[cundu] panel frame re-pinned {:?}",
-                panel2.as_panel().frame()
-            );
+            diag_log(&format!(
+                "re-pinned frame={:?} behavior={:?}",
+                panel2.as_panel().frame(),
+                panel2.as_panel().collectionBehavior()
+            ));
         });
     });
 
@@ -286,7 +291,20 @@ fn install_space_observer(app: &AppHandle<Wry>) {
     let center = ws.notificationCenter();
     let app2 = app.clone();
     let block = RcBlock::new(move |_: NonNull<NSNotification>| {
-        eprintln!("[cundu] active space changed");
+        // 【诊断】空间切换瞬间的面板全量状态（判别：行为位丢失/被隐藏/不在活跃空间/被遮挡）
+        let state = app2.state::<Interaction>();
+        let p = state.panel.as_panel();
+        diag_log(&format!(
+            "space-changed: behavior={:?} visible={} onActiveSpace={} key={} hidesOnDeact={} occlusion={:?} frame={:?} level={}",
+            p.collectionBehavior(),
+            p.isVisible(),
+            p.isOnActiveSpace(),
+            p.isKeyWindow(),
+            p.hidesOnDeactivate(),
+            p.occlusionState(),
+            p.frame(),
+            p.level(),
+        ));
         let _ = app2.emit("system:space-changed", ());
     });
     let observer = unsafe {
