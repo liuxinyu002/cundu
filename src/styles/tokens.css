@@ -6,7 +6,7 @@
   /* 1. 暖色数字纸张基底（纯净色块填充：零颗粒噪点、零扫描线、零做旧贴图） */
   --cr-bg-paper: #faf9f6;
   --cr-bg-paper-hover: #f6f5f2;
-  --cr-bg-dot-idle: rgba(35, 31, 32, 0.48);
+  --cr-bg-dot-idle: var(--cr-accent-cinnabar); /* 静默微点＝实心朱砂（原 0.48 墨色，2026-11-05 定稿，DESIGN §5 已同步） */
 
   /* 2. 墨色层级 */
   --cr-ink-primary: #231f20; /* 正文、标题与手绘主墨线 */

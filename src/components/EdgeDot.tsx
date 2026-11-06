@@ -29,7 +29,7 @@ export function EdgeDot() {
           height: charging ? 18 : 10,
           borderRadius: "var(--cr-radius-dot)",
           background: charging
-            ? "var(--cr-accent-cinnabar)"
+            ? "var(--cr-ink-primary)"
             : "var(--cr-bg-dot-idle)",
           transition:
             "width 120ms ease, height 120ms ease, background 120ms ease",

@@ -206,16 +206,7 @@ export async function initRegionEvents(): Promise<() => void> {
     ),
   ]);
 
-  // 开发辅助：CUNDU_DEV_AUTOEXPAND=1 时由 Rust 侧循环触发，供截图验证
-  const devExpand = await listen("dev:auto-expand", () => {
-    const { phase, expand } = useReaderMachine.getState();
-    if (phase === "IDLE_DOT") expand();
-  });
-  const devCollapse = await listen("dev:auto-collapse", () => {
-    useReaderMachine.getState().collapse();
-  });
-
   return () => {
-    for (const un of [...unlisteners, devExpand, devCollapse]) un();
+    for (const un of unlisteners) un();
   };
 }

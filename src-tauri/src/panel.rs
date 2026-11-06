@@ -151,9 +151,9 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     panel.set_has_shadow(false);
     // tao 默认 setSharingType(None) 会把窗口排除在屏幕捕获之外，恢复为可捕获
     // （便于开发调试截屏；正式版若需防截屏可在 P7 加回）
-    unsafe {
-        panel.as_panel().setSharingType(objc2_app_kit::NSWindowSharingType::ReadOnly);
-    }
+    panel
+        .as_panel()
+        .setSharingType(objc2_app_kit::NSWindowSharingType::ReadOnly);
     panel.set_accepts_mouse_moved_events(true);
     panel.set_ignores_mouse_events(true);
 
@@ -167,12 +167,12 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
         let _ = app2.run_on_main_thread(move || {
-            unsafe {
-                panel2.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
-            }
+            panel2
+                .as_panel()
+                .setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
             eprintln!(
                 "[cundu] panel frame re-pinned {:?}",
-                unsafe { panel2.as_panel().frame() }
+                panel2.as_panel().frame()
             );
         });
     });
@@ -189,7 +189,6 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
 
     install_mouse_monitors(app);
     install_space_observer(app);
-    maybe_install_dev_autoloop(app);
     Ok(())
 }
 
@@ -204,7 +203,7 @@ fn position_panel(
         .iter()
         .next()
         .expect("at least one screen");
-    let frame = unsafe { screen.frame() }; // 点单位；主屏 origin=(0,0)
+    let frame = screen.frame(); // 点单位；主屏 origin=(0,0)
     let screen_w = frame.size.width;
     let screen_h = frame.origin.y + frame.size.height;
     let x = (screen_w - ENVELOPE_W).round();
@@ -215,17 +214,8 @@ fn position_panel(
     // Cocoa 全局坐标：左下原点（AppKit 会把顶部钳制到菜单栏下方，符合安全区预期）
     let cocoa_x = x;
     let cocoa_y = screen_h - y_top - ENVELOPE_H;
-    unsafe {
-        panel.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
-    }
+    panel.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
     Ok((cocoa_x, cocoa_y))
-}
-
-fn app_primary_monitor(window: &WebviewWindow<Wry>) -> Option<tauri::Monitor> {
-    if let Ok(Some(m)) = window.primary_monitor() {
-        return Some(m);
-    }
-    window.current_monitor().ok().flatten()
 }
 
 /// 全局 + 本地 NSEvent 鼠标监听：App 未激活时全局监听送达；App 激活时本地兜底。
@@ -279,18 +269,3 @@ fn install_space_observer(app: &AppHandle<Wry>) {
     std::mem::forget(observer);
 }
 
-/// 开发辅助：CUNDU_DEV_AUTOEXPAND=1 时每 3s 循环触发展开/收起（供截图验证）
-fn maybe_install_dev_autoloop(app: &AppHandle<Wry>) {
-    if std::env::var("CUNDU_DEV_AUTOEXPAND").ok().as_deref() != Some("1") {
-        return;
-    }
-    let app2 = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(3));
-        eprintln!("[cundu][dev] auto-expand");
-        let _ = app2.emit("dev:auto-expand", ());
-        std::thread::sleep(Duration::from_secs(3));
-        eprintln!("[cundu][dev] auto-collapse");
-        let _ = app2.emit("dev:auto-collapse", ());
-    });
-}
