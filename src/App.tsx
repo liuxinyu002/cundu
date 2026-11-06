@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   initRegionEvents,
   useReaderMachine,
@@ -74,11 +75,12 @@ export default function App() {
       if (e.key === "Escape") {
         // Phase 1：EXPANDED/GRACE_EXIT 下立即收起（钉住/聚焦 P4/P5 接入）
         if (phase === "EXPANDED" || phase === "GRACE_EXIT") collapse();
+        invoke("dev_log", { msg: `[key-capture] Escape phase:${phase}` });
         return;
       }
-      // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入真实语义
+      // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入真实语义；经 IPC 写终端诊断
       if (["p", "s", "f", "j", "k"].includes(e.key.toLowerCase())) {
-        console.log("[key-capture]", e.key, "phase:", phase);
+        invoke("dev_log", { msg: `[key-capture] ${e.key} phase:${phase}` });
       }
     };
     window.addEventListener("keydown", onKey);

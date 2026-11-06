@@ -7,8 +7,8 @@
  *   EXPANDED 态可交互区 = 卡片 + 16px 离场缓冲带（由前端 set_region 推送）
  * - 区域进出裁决由全局/本地 NSEvent 鼠标监听统一驱动（App 未激活时全局监听
  *   仍送达；App 激活时由本地监听兜底），翻转时向前端回发 region:enter/exit
- * - 全屏自动隐藏：collectionBehavior 仅设 CanJoinAllSpaces（不设
- *   FullScreenAuxiliary），全屏空间下面板自动不可见，退出自动恢复
+ * - 全屏共存：collectionBehavior = CanJoinAllSpaces + FullScreenAuxiliary，
+ *   原生全屏空间下微点保持可见且可悬停展开（FR-09 决议变更 2026-11-05）
  * - 零抢焦：悬停展开绝不 makeKey；点击卡片由 AppKit 使面板成为 key 窗口
  *   （NonactivatingPanel 语义），单键/Cmd+C 仅在点击后才可捕获——结论记录
  *   于 ROADMAP「验证记录」
@@ -27,6 +27,19 @@ use tauri_nspanel::objc2_foundation::NSNotificationName;
 // 注：tauri_panel! 宏展开会向本模块引入 objc2::{Message, AnyObject, MainThreadMarker,
 // ...}、objc2_app_kit::NSEvent 与 objc2_foundation::{NSNotification, NSPoint, ...}，
 // 上述路径无需（也不可）重复导入。
+
+/// 诊断日志：终端 + /tmp/cundu-diag.log 双写（文件供外部工具读取）
+pub fn diag_log(msg: &str) {
+    use std::io::Write;
+    eprintln!("[cundu] {msg}");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/cundu-diag.log")
+    {
+        let _ = writeln!(f, "{msg}");
+    }
+}
 
 /// 包络尺寸（CSS px / 逻辑坐标）
 pub const ENVELOPE_W: f64 = 420.0;
@@ -82,6 +95,8 @@ pub struct Interaction {
     panel: PanelHandle<Wry>,
     window: WebviewWindow<Wry>,
     region: Mutex<Region>,
+    /// 键窗状态（用于诊断「点击卡片 → 面板成为 key 窗口」链路）
+    key_state: Mutex<bool>,
 }
 
 impl Interaction {
@@ -106,6 +121,15 @@ impl Interaction {
             let _ = self.window.set_ignore_cursor_events(!inside);
             let event = if inside { "region:enter" } else { "region:exit" };
             let _ = self.window.emit(event, serde_json::json!({ "kind": kind.as_str() }));
+        }
+
+        // 键窗翻转诊断（低频，仅状态变化时输出）
+        let is_key = self.panel.as_panel().isKeyWindow();
+        if let Ok(mut last) = self.key_state.try_lock() {
+            if is_key != *last {
+                *last = is_key;
+                diag_log(&format!("key-window -> {is_key}"));
+            }
         }
     }
 }
@@ -142,10 +166,12 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let panel = window.to_panel::<CunduPanel>()?;
     panel.set_floating_panel(true); // NSFloatingWindowLevel
     panel.set_collection_behavior(
-        // 仅 CanJoinAllSpaces：常规空间全部可见，全屏空间自动不可见（FR-09）
-        CollectionBehavior::new().can_join_all_spaces().value(),
-    )
-    ;
+        // CanJoinAllSpaces + FullScreenAuxiliary：常规与全屏空间均可见（FR-09 决议变更）
+        CollectionBehavior::new()
+            .can_join_all_spaces()
+            .full_screen_auxiliary()
+            .value(),
+    );
     panel.set_hides_on_deactivate(false);
     panel.set_transparent(true);
     panel.set_has_shadow(false);
@@ -177,6 +203,10 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
         });
     });
 
+    // 诊断文件每次启动重置
+    let _ = std::fs::write("/tmp/cundu-diag.log", b"");
+    diag_log("session start");
+
     app.manage(Interaction {
         panel: panel.clone(),
         window: window.clone(),
@@ -185,6 +215,7 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             rect: HOTZONE,
             ignoring: true,
         }),
+        key_state: Mutex::new(false),
     });
 
     install_mouse_monitors(app);

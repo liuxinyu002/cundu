@@ -99,12 +99,12 @@
 - [x] `pnpm create tauri-app`（Vite + React + TS），项目名 `cundu`，包管理 pnpm
 - [x] 前端依赖：`zustand`、`motion`、`@use-gesture/react`、`tailwindcss@4`（`@tailwindcss/vite`）
 - [x] Rust 依赖：`tauri-nspanel 2.1.1`（与 Tauri 2.12.5 兼容，A4 ✓）、`objc2` / `objc2-app-kit` / `block2`
-- [x] 将默认窗口转 NSPanel：`nonActivating`、`NSFloatingWindowLevel`、无边框透明、`canJoinAllSpaces`（**修正：不加 fullScreenAuxiliary**——那会让面板浮在全屏空间之上，与 FR-09 全屏自动隐藏矛盾）
+- [x] 将默认窗口转 NSPanel：`nonActivating`、`NSFloatingWindowLevel`、无边框透明、`canJoinAllSpaces + fullScreenAuxiliary`（2026-11-05 决议变更：全屏下保持可见可交互，FR-09 已改写）
 
 #### Rust 窗口基座（panel.rs）
 - [x] NSPanel 封装：位置 = 右缘、距顶 22% 屏高（AppKit 钳制到菜单栏下）；固定包络 420×480
 - [x] 动态鼠标穿透：IDLE 态仅 `20×44` 热区响应（其余 `set_ignore_cursor_events(true)`）；EXPANDED 态按卡片实测尺寸 + 16px 缓冲带重算响应区域
-- [x] 全屏检测：`canJoinAllSpaces`（无 FullScreenAuxiliary）→ 全屏空间自动不可见；`NSWorkspaceActiveSpaceDidChangeNotification` 监听已接入（事件 `system:space-changed`）
+- [x] 全屏共存：`canJoinAllSpaces + fullScreenAuxiliary` → 常规与全屏空间均可见、可悬停展开（FR-09 决议变更，见验证记录）；`NSWorkspaceActiveSpaceDidChangeNotification` 监听已接入（事件 `system:space-changed`）
 - [x] makeKey 策略修正：**悬停展开绝不 makeKey**（防按键劫持，保零抢焦）；点击卡片 → 非激活面板自动成为 key 窗口（不激活 App），键盘捕获仅在点击后生效
 
 #### Frontend 状态机
@@ -125,7 +125,7 @@
 *代码已就绪，以下为人工验证清单（2026-11-05 会话结束状态）：*
 - [ ] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
 - [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有 console 日志且 `Cmd+C` 可复制
-- [ ] 原生全屏 App 下微点自动隐藏，退出全屏恢复（已由全屏 VSCode 场景初步确认）
+- [ ] 原生全屏 App 下微点可见、可悬停展开（`fullScreenAuxiliary`，FR-09 决议变更）
 - [ ] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
 - [x] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
 
@@ -459,6 +459,7 @@
   3. AppKit 会把面板顶部自动钳制到菜单栏下方（origin y ≥ 菜单栏高）——天然安全区避让，符合 PRD 预期。22% 停靠比在 956pt 高的屏幕上被包络高度（480pt）钳制，微点实际落在 ~29%，P5 安全区重算时统一处理。
   - 区域裁决架构：全局+本地 NSEvent 鼠标监听（App 未激活时全局监听送达，激活时本地兑底）→ 矩形命中检测 → `set_ignore_cursor_events` 翻转 → `region:enter/exit` 事件驱动前端状态机。IPC 循环实测正确（estimate→DOM 实测→refresh→collapse），实测卡片 340×163 @ (64,158.5) 符合 Tier M 规格。
   - **待人工验证**：长时间循环帧率/闪烁表现（DoD 50 次循环）。
-- **验证 2（事件优先级）**：**设计决策变更**——悬停展开**绝不 makeKey**：若展开即抢键，用户在 IDE 打字会被面板劫持，直接违反零抢焦 DoD。替代策略：非激活 NSPanel 点击即成为 key 窗口（不激活 App），键盘能力（`P/S/F/Esc/J/K`、选字后 `Cmd+C`）仅在点击卡片后生效。前端已埋 `keydown` 日志（`[key-capture]`）与 Esc 收起逻辑。**待人工验证**：点击卡片后单键捕获、滚轮滚动、文本选择、Cmd+C 可靠性。
-- **验证 3（系统环境感知）**：`collectionBehavior = CanJoinAllSpaces`（**不加** FullScreenAuxiliary，修正了原任务文本矛盾）→ 原生全屏空间下面板自动不可见（用户实测被全屏 VSCode 排除 = 符合 FR-09），退出全屏自动恢复；`NSWorkspaceActiveSpaceDidChangeNotification` → `system:space-changed` 事件已接入。多屏/DPI/Stage Manager 留待 P5。
+- **验证 2（事件优先级）**：**设计决策变更**——悬停展开**绝不 makeKey**：若展开即抢键，用户在 IDE 打字会被面板劫持，直接违反零抢焦 DoD。替代策略：非激活 NSPanel 点击即成为 key 窗口（不激活 App），键盘能力（`P/S/F/Esc/J/K`、选字后 `Cmd+C`）仅在点击卡片后生效。
+  - **人工验证发现问题（待修）**：点击卡片后按 `P/S/F` 终端无日志。已加双通道诊断：Rust 侧 `key-window -> YES/NO` 翻转日志 + 前端 keydown 经 `dev_log` 命令桥接终端/`/tmp/cundu-diag.log`（原 `console.log` 仅进 WebKit inspector，终端不可见——验证方法本身有误）。待重启 dev 复测定位：面板未成为 key 窗口 → 修点击成键链路；成键但无 keydown → 修 webview first responder。
+- **验证 3（系统环境感知）**：collectionBehavior 最初仅 `CanJoinAllSpaces`（不加 FullScreenAuxiliary）→ 全屏空间下面板自动不可见。**2026-11-05 决议变更**：操作者要求全屏下微点也可见、可悬停展开 → 已加 `FullScreenAuxiliary`（PRD FR-09 / DESIGN 同步改写）。`NSWorkspaceActiveSpaceDidChangeNotification` → `system:space-changed` 事件已接入。多屏/DPI/Stage Manager 留待 P5。
 - **开发辅助**：`CUNDU_DEV_AUTOEXPAND=1 pnpm tauri dev` 启用 3s 展开/3s 收起循环（供肉眼验证与截屏，不影响正常模式）。
