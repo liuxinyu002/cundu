@@ -138,6 +138,7 @@
 *工作量：2–3 会话（含语料策展内容工作）*
 
 ### What's New
+- **日志基建（本阶段首项，ETL 需要可追溯运行记录打底）**：`tauri-plugin-log` 统一 Rust+前端管线
 - 真实语料替代硬编码 seed；有限队列浏览（键盘 ←/→ 切换，手势留 P4）
 - 未读主推荐时微点朱砂细外圈静态提示；队尾轻量结束语
 - `scripts/validate-and-build-db.ts` 六道清洗工序流水线
@@ -152,6 +153,14 @@
 - `mark_main_pick_viewed(date_key)` → 清除未读提示
 
 ### Task Checklist
+
+#### 日志基建（2026-11-06 决议）
+- [ ] `Cargo.toml` + `tauri-plugin-log`，`lib.rs` 初始化：dev `Debug`/release `Info`（`cfg!(debug_assertions)` 分流，非配置文件）；目标 = LogDir 文件 + Stdout(仅 dev) + Webview；本地时区；`log_name("cundu")`
+- [ ] 路径约定（写死，无 UI 配置）：`app_log_dir()` = `~/Library/Logs/{bundle-id}/cundu.log`；格式用插件默认 `[时间][级别][目标] 消息`
+- [ ] 轮转：`KeepAll`（存档 `cundu_YYYY-MM-DD_HH-MM-SS.log`，时间戳字典序即时间序）+ `max_file_size(1MB)`；**存档上限 7 个**（插件无此选项，启动时按文件名排序清理最旧，存档含 `.log.bak` 防冲突副本，仅动 `cundu_*.log` 不动当前文件）
+- [ ] 第三方静音：`level_for(tao/wry/reqwest, Warn)`（ETL 引入后逐个补）
+- [ ] 存量收编：`panel.rs` `diag_log` → `log::info!`/`log::debug!`（key-window 翻转、space-changed 快照、re-pinned → Debug；session start/set_style_mask 失败 → Info）；删 `/tmp/cundu-diag.log` 双写；前端 `dev_log` → `attachConsole()`（保留 invoke 兼容或删除，以实际效果定）
+- [ ] 用户可配项：v1 零配置（设计原则，见会话决议）；「诊断模式+导出日志」挂 P7
 
 #### ETL 流水线（scripts/）
 - [ ] `scripts/raw-corpus/` 目录：`poem/ prose/ story/` 子目录 + 配比 README
