@@ -84,17 +84,17 @@ export default function App() {
         debug(`[key-capture] Escape phase:${phase}`);
         return;
       }
-      // 队列切换：←/→ 与 vim 键（手势切篇 P4）
-      const key = e.key.toLowerCase();
-      if (phase === "EXPANDED" && (e.key === "ArrowRight" || key === "j")) {
+      // 队列切换：←/→（手势切篇 P4）
+      if (phase === "EXPANDED" && e.key === "ArrowRight") {
         queueNext();
         return;
       }
-      if (phase === "EXPANDED" && (e.key === "ArrowLeft" || key === "k")) {
+      if (phase === "EXPANDED" && e.key === "ArrowLeft") {
         queuePrev();
         return;
       }
       // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入 P/S/F 真实语义
+      const key = e.key.toLowerCase();
       if (["p", "s", "f"].includes(key)) {
         debug(`[key-capture] ${e.key} phase:${phase}`);
       }

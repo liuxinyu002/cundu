@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { debug } from "@tauri-apps/plugin-log";
 import type { Work } from "../types/work";
 import { useLibrary } from "./useLibrary";
 
@@ -80,13 +81,19 @@ function estimateCardRect(work: Work): Rect {
   return clampToEnvelope(inflate(card, BUFFER_PX));
 }
 
-/** 队尾结束语页的预估卡片（固定小卡） */
-const END_CARD: Rect = {
-  x: ENVELOPE.width - BUFFER_PX - 240,
-  y: ENVELOPE.height / 2 - 70,
-  width: 240,
-  height: 110,
-};
+/** 队尾结束语页的预估卡片（固定小卡；与作品预估一致经 inflate+clamp ——
+ * 否则裸矩形右缘 404 盖不住微点（x≈405~415），展开即被判 exit、闪现即收） */
+const END_CARD: Rect = clampToEnvelope(
+  inflate(
+    {
+      x: ENVELOPE.width - BUFFER_PX - 240,
+      y: ENVELOPE.height / 2 - 70,
+      width: 240,
+      height: 110,
+    },
+    BUFFER_PX,
+  ),
+);
 
 function clampToEnvelope(rect: Rect): Rect {
   const x = Math.max(0, Math.min(rect.x, ENVELOPE.width - 1));
@@ -126,7 +133,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   rejected: false,
 
   enterRegion: (kind) => {
-    const { phase, rejected } = get();
+    const { phase, rejected, queueIndex } = get();
+    debug(`[machine] enter(${kind}) phase=${phase} qi=${queueIndex} rej=${rejected}`);
     if (kind === "hotzone") {
       if (phase !== "IDLE_DOT" || rejected) return;
       set({ phase: "CHARGING" });
@@ -150,7 +158,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   },
 
   exitRegion: (kind) => {
-    const { phase } = get();
+    const { phase, queueIndex } = get();
+    debug(`[machine] exit(${kind}) phase=${phase} qi=${queueIndex}`);
     if (kind === "hotzone") {
       if (phase === "CHARGING") {
         if (chargeTimer !== null) {
@@ -175,7 +184,11 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     if (phase === "EXPANDED") return;
     chargeTimer = null;
     const works = useLibrary.getState().works;
-    if (works.length === 0) return; // 队列未就绪时不展开
+    if (works.length === 0) {
+      debug(`[machine] expand BLOCKED: works empty qi=${queueIndex}`);
+      return; // 队列未就绪时不展开
+    }
+    debug(`[machine] expand qi=${queueIndex} end=${queueIndex >= works.length}`);
     // 先推送预估区域（渲染后 refreshCardRect 实测覆盖），
     // 避免光标从热区移向卡片的瞬间被误判离开区域。
     const rect =
@@ -214,9 +227,13 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
 
   queueNext: () => {
     const { phase, queueIndex } = get();
-    if (phase !== "EXPANDED") return; // 手势/键切篇限展开态（P4 扩 GRACE_EXIT）
+    if (phase !== "EXPANDED") {
+      debug(`[machine] next SKIP phase=${phase} qi=${queueIndex}`);
+      return; // 手势/键切篇限展开态（P4 扩 GRACE_EXIT）
+    }
     const works = useLibrary.getState().works;
     if (queueIndex >= works.length) return; // 已在队尾结束语页
+    debug(`[machine] next ${queueIndex}->${queueIndex + 1}`);
     const next = queueIndex + 1;
     set({ queueIndex: next });
     const rect =
@@ -226,10 +243,14 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
 
   queuePrev: () => {
     const { phase, queueIndex } = get();
-    if (phase !== "EXPANDED") return;
+    if (phase !== "EXPANDED") {
+      debug(`[machine] prev SKIP phase=${phase} qi=${queueIndex}`);
+      return;
+    }
     if (queueIndex === 0) return;
     const works = useLibrary.getState().works;
     const prev = Math.min(queueIndex - 1, works.length - 1);
+    debug(`[machine] prev ${queueIndex}->${prev} works=${works.length}`);
     set({ queueIndex: prev });
     pushRegion("card", estimateCardRect(works[prev]));
   },

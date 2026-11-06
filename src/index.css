@@ -15,3 +15,23 @@ body,
   cursor: default;
   font-family: var(--cr-font-hand);
 }
+
+/*
+ * 阅读卡内部滚动条（DESIGN §@looseleaf/scroll-area 规范，Phase 2 原生实现：
+ * 3px 宽、平时隐形滚动时浮现浅墨色滑块、滚动槽不占正文布局宽度防折行重排。
+ * Phase 3 换 @looseleaf/scroll-area 墨迹组件）
+ */
+.cr-card-scroll {
+  scrollbar-width: thin; /* Firefox 兼底，WebKit 走 ::-webkit-scrollbar */
+  scrollbar-color: rgba(110, 106, 102, 0.45) transparent; /* --cr-ink-secondary @ 45% */
+}
+.cr-card-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+.cr-card-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cr-card-scroll::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgba(110, 106, 102, 0.45); /* 浅墨色滑块 */
+}

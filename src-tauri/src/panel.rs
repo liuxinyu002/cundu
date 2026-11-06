@@ -71,6 +71,7 @@ impl Kind {
     }
 }
 
+
 struct Region {
     kind: Kind,
     /// 窗口相对逻辑坐标 [x, y, w, h]（左上原点）
@@ -105,9 +106,13 @@ impl Interaction {
         if inside == region.ignoring {
             region.ignoring = !inside;
             let kind = region.kind;
+            let event = if inside { "region:enter" } else { "region:exit" };
+            log::debug!(
+                "{event} kind={} rel=({rel_x:.0},{rel_y:.0}) rect=[{rx:.0},{ry:.0},{rw:.0},{rh:.0}]",
+                kind.as_str()
+            );
             drop(region);
             let _ = self.window.set_ignore_cursor_events(!inside);
-            let event = if inside { "region:enter" } else { "region:exit" };
             let _ = self.window.emit(event, serde_json::json!({ "kind": kind.as_str() }));
         }
 
@@ -134,16 +139,34 @@ pub fn set_region(
         _ => Kind::Hotzone,
     };
     let r = rect.map(|r| [r.x, r.y, r.width, r.height]).unwrap_or(HOTZONE);
-    {
+    let prev_kind = {
         let state = app.state::<Interaction>();
         let mut region = state.region.lock().unwrap();
+        let prev = region.kind;
         region.kind = k;
         region.rect = r;
+        prev
+    };
+    log::debug!(
+        "set_region [{}->{}] rect=[{:.0},{:.0},{:.0},{:.0}] eval={}",
+        prev_kind.as_str(),
+        k.as_str(),
+        r[0],
+        r[1],
+        r[2],
+        r[3],
+        prev_kind != k
+    );
+    // 同 kind 矩形替换（切篇估算 → 渲染实测刷新）不立即裁决：
+    // 矩形更新不是事件源，光标位置变化才是。否则切换瞬间用静止的旧
+    // 鼠标位置 × 新矩形会误判 exit → 阅读中卡片被错误关闭（2026-11-06）。
+    // 跨 kind（hotzone↔card，展开/收起链路）仍需立即裁决。
+    if prev_kind != k {
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            app2.state::<Interaction>().evaluate();
+        });
     }
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        app2.state::<Interaction>().evaluate();
-    });
 }
 
 pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {

@@ -194,7 +194,7 @@
 ### Definition of Done
 - [x] `pnpm build:db` 全绿，60 篇入库，0 校验错误
 - [x] 日期模拟 3 天队列轮换验证通过（以注入 date_key 的 Rust 单测实现，未改系统时钟；故事池放宽路径已覆盖）
-- [ ] 收起再展开，主推荐未读提示状态正确流转（代码已就绪：展开主推荐→mark_main_pick_viewed 落库→朱砂外圈消失；待人工验证）
+- [x] 收起再展开，主推荐未读提示状态正确流转（展开主推荐→mark_main_pick_viewed 落库→朱砂外圈消失；2026-11-06 会话内人工验证通过）
 - [x] `git commit -m "Phase 2 complete: ETL 数据基座与每日推荐"`
 
 ---
@@ -488,3 +488,16 @@
 - **每日队列**：确定性种子 = FNV-1a(date_key) → LCG；主推荐体裁 = 纪元日 % 3 循环（相位锚点任意，顺序固定 poem→prose→story）；排除窗口锚定 date_key 而非实时时钟（设备离线多日后历史稀疏，行为可解释）。**14 日不重复的数学边界**：60 篇 × 5 篇/日 = 12 天一轮，严格 14 日不重复不可能成立——story 池（10 篇）第 6~7 天必然排空；放宽为两档（先避开近 2 日，再仅避开今日），poem/prose 池在 12 日窗口内实测不重复（Rust 单测验证 3/12 天注入日期，未改系统时钟）。
 - **IPC DTO**：`get_today_queue` 返回 `date_key`，前端 `mark_main_pick_viewed` 回传同一值，避免前端自猜本地日期造成时区口径分歧。
 - **冒烟验证（dev 实测）**：首次启动搬运日志 `数据库已搬运至 ~/Library/Application Support/com.cundu.app/corner_read.db`；今日队列生成正确（主推荐 poem、三体裁齐备、5 篇不重复、简体正确）。
+
+### P2 收尾修复（2026-11-06，切篇链路与滚动条）
+
+用户实测发现切篇异常，经 Rust evaluate 翻转/set_region 矩形 trace + 前端 machine 打点（debug 级，release 构建自动过滤，保留供 P3 继续使用）定位，共修五处 + 一处功能缺失：
+
+1. **AnimatePresence 切篇堆叠**：新旧卡同容器纵向堆叠撑高容器 → 实测矩形偏移。改为退场卡 absolute 包壳同位重叠（后经持久壳重构自然消除）。
+2. **set_region 同 kind 替换误判**：切篇估算矩形推送后立即用静止鼠标裁决 → 误发 exit。改为同 kind 替换不裁决（跨 kind 仍立即裁决），矩形更新不是事件源、光标位置变化才是。
+3. **END_CARD 未走 inflate 缓冲**：裸矩形右缘 404 盖不住微点（x≈405~415）→ 结尾页展开即收。
+4. **共享 cardRef 竞态**：卡片退出后 ref 卡死在 scaleX(0) 隐形残留实例上，实测矩形退化为右缘 32px 细条 → 鼠标恒在区域外。改为每卡私有 ref 自测自推，随后进一步重构为**持久壳 + 内容换页**（切篇不再退出/重挂卡片）。
+5. **复活 opacity 陷阱**：鼠标离卡 430ms 内返回微点触发展开 = 退场动画中途复活（presence 翻回），exit 已把 opacity 归零而 animate 目标不含 opacity → 卡片隐形（区域正常但视觉不可见）。initial/animate 显式补 opacity:1。**此为全周期「时好时坏」的母因。**
+6. **滚动缺失**：卡片容器 `pointerEvents:"none"`（P1 纯展示遗留）拦截滚轮。移除；滚动条按 DESIGN `@looseleaf/scroll-area` 规范以原生样式先行对齐（3px、浅墨 45%、滚动时浮现、零布局宽度），P3 换墨迹组件。
+
+另按用户决定移除 j/k 键绑定（仅留 ←/→ 切篇）。ETL 单测 15/15、Rust 单测 5/5、tsc 全绿后提交。
