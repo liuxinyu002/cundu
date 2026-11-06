@@ -7,8 +7,9 @@
  *   EXPANDED 态可交互区 = 卡片 + 16px 离场缓冲带（由前端 set_region 推送）
  * - 区域进出裁决由全局/本地 NSEvent 鼠标监听统一驱动（App 未激活时全局监听
  *   仍送达；App 激活时由本地监听兜底），翻转时向前端回发 region:enter/exit
- * - 全屏共存：collectionBehavior = CanJoinAllSpaces + FullScreenAuxiliary，
- *   原生全屏空间下微点保持可见且可悬停展开（FR-09 决议变更 2026-11-05）
+ * - 全屏共存：styleMask 补 NonactivatingPanel + collectionBehavior
+ *   CanJoinAllSpaces + FullScreenAuxiliary，原生全屏空间下微点保持可见且
+ *   可悬停展开（FR-09 决议变更 2026-11-05；根因定位 2026-11-06）
  * - 零抢焦：悬停展开绝不 makeKey；点击卡片由 AppKit 使面板成为 key 窗口
  *   （NonactivatingPanel 语义），单键/Cmd+C 仅在点击后才可捕获——结论记录
  *   于 ROADMAP「验证记录」
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use objc2_app_kit::{
-    NSEventMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSEventMask, NSWindowStyleMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelHandle, WebviewWindowExt};
@@ -159,14 +160,24 @@ pub fn set_region(
 }
 
 pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
+    // 诊断文件每次启动重置（必须在所有探针之前）
+    let _ = std::fs::write("/tmp/cundu-diag.log", b"");
+    diag_log("session start");
+
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| tauri::Error::AssetNotFound("main window".into()))?;
 
     let panel = window.to_panel::<CunduPanel>()?;
     panel.set_floating_panel(true); // NSFloatingWindowLevel
-    // 【诊断】设置前回读（tao 创建时的初始行为位）
-    diag_log(&format!("behavior before set: {:?}", panel.as_panel().collectionBehavior()));
+    // tauri-nspanel 的 to_panel 仅 object_setClass，不改 styleMask；tao 建的是普通
+    // borderless 窗口。全屏共存（CanJoinAllSpaces + FullScreenAuxiliary）的前提是
+    // 窗口为非激活面板——缺 NonactivatingPanel 位时行为位虽已生效（回读 257），
+    // 全屏空间下仍不可见（2026-11-06 实测定位，详见 ROADMAP 验证记录）
+    let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+    if let Err(e) = panel.set_style_mask(mask) {
+        diag_log(&format!("set_style_mask FAILED: {e:?}"));
+    }
     panel.set_collection_behavior(
         // CanJoinAllSpaces + FullScreenAuxiliary：常规与全屏空间均可见（FR-09 决议变更）
         CollectionBehavior::new()
@@ -174,8 +185,6 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             .full_screen_auxiliary()
             .value(),
     );
-    // 【诊断】设置后回读
-    diag_log(&format!("behavior after set: {:?}", panel.as_panel().collectionBehavior()));
     panel.set_hides_on_deactivate(false);
     panel.set_transparent(true);
     panel.set_has_shadow(false);
@@ -207,10 +216,6 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             ));
         });
     });
-
-    // 诊断文件每次启动重置
-    let _ = std::fs::write("/tmp/cundu-diag.log", b"");
-    diag_log("session start");
 
     app.manage(Interaction {
         panel: panel.clone(),

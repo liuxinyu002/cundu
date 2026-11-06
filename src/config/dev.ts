@@ -6,6 +6,6 @@
  */
 export const devFlags = {
   /** 自动展开/收起循环：肉眼验证状态机与视觉，无需真实鼠标交互 */
-  autoExpandLoop: true,
+  autoExpandLoop: false,
   autoExpandIntervalMs: 3000,
 };

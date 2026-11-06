@@ -124,8 +124,8 @@
 ### Definition of Done
 *代码已就绪，以下为人工验证清单（2026-11-05 会话结束状态）：*
 - [ ] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
-- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有 console 日志且 `Cmd+C` 可复制
-- [ ] 原生全屏 App 下微点可见、可悬停展开（`fullScreenAuxiliary`，FR-09 决议变更）
+- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有日志且 `Cmd+C` 可复制（2026-11-06：单键日志已确认 ✓；打字零抢占/Cmd+C 待验）
+- [x] 原生全屏 App 下微点可见、可悬停展开（2026-11-06 用户实测 VSCode 全屏 ✓；根因与修复见验证记录）
 - [ ] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
 - [x] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
 
@@ -462,4 +462,10 @@
 - **验证 2（事件优先级）**：**设计决策变更**——悬停展开**绝不 makeKey**：若展开即抢键，用户在 IDE 打字会被面板劫持，直接违反零抢焦 DoD。替代策略：非激活 NSPanel 点击即成为 key 窗口（不激活 App），键盘能力（`P/S/F/Esc/J/K`、选字后 `Cmd+C`）仅在点击卡片后生效。
   - **人工验证发现问题（待修）**：点击卡片后按 `P/S/F` 终端无日志。已加双通道诊断：Rust 侧 `key-window -> YES/NO` 翻转日志 + 前端 keydown 经 `dev_log` 命令桥接终端/`/tmp/cundu-diag.log`（原 `console.log` 仅进 WebKit inspector，终端不可见——验证方法本身有误）。待重启 dev 复测定位：面板未成为 key 窗口 → 修点击成键链路；成键但无 keydown → 修 webview first responder。
 - **验证 3（系统环境感知）**：collectionBehavior 最初仅 `CanJoinAllSpaces`（不加 FullScreenAuxiliary）→ 全屏空间下面板自动不可见。**2026-11-05 决议变更**：操作者要求全屏下微点也可见、可悬停展开 → 已加 `FullScreenAuxiliary`（PRD FR-09 / DESIGN 同步改写）。`NSWorkspaceActiveSpaceDidChangeNotification` → `system:space-changed` 事件已接入。多屏/DPI/Stage Manager 留待 P5。
+- **全屏不可见问题修复（2026-11-06，用户已实测通过）**：
+  - 现象：`FullScreenAuxiliary` 行为位已生效（运行时回读 257 = CanJoinAllSpaces|FullScreenAuxiliary）且未被覆写，但全屏空间下 CGWindowList 无 cundu、肉眼不可见。
+  - 定位方法（未盲猜）：读 tauri-nspanel/tao 源码排除静态嫌疑（crate 正确 OR 位、tao 仅在创建时清位，均在我们的设置之前）+ 双通道运行时探针（面板自报 space-changed 快照 + Swift `CGWindowListCopyWindowInfo` WindowServer 视角）+ 自驱空间切换复现（osascript 辅助功能权限可用）。
+  - **根因**：tao 创建的是普通 borderless `NSWindow`（styleMask 32772，无 `NonactivatingPanel`）；tauri-nspanel 的 `to_panel` 仅 `object_setClass` 不改 styleMask。**行为位正确但窗口类型不对时，WindowServer 不会把窗口加入全屏空间**。
+  - 修复：`panel.set_style_mask(Borderless | NonactivatingPanel)`（其内部会同步 WindowServer 的 activation-prevention 标记；直发分发无审核顾虑，若未来上 MAS 需审计 `_setPreventsActivation` 私有 selector）。
+  - 附带发现：①tao 初始 collectionBehavior=0（空间行为完全由我们设置）；②`isOnActiveSpace` 对 CanJoinAllSpaces 窗口不可作判据（新 mask 下报 true/false 均出现过）；③新 mask 下 `key-window -> true` 翻转正常，点击成键链路完好；④微信会拦截 ctrl+→/←，自动化测试前需先激活 Finder。
 - **开发辅助**：`CUNDU_DEV_AUTOEXPAND=1 pnpm tauri dev` 启用 3s 展开/3s 收起循环（供肉眼验证与截屏，不影响正常模式）。
