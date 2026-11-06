@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_liuzongyuan_jiangxue",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "柳宗元",
+ "title": "江雪",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "千山鳥飛絕，萬逕人蹤滅。",
+  "孤舟蓑笠翁，獨釣寒江雪。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "萬逕",
+   "occurrence": 1,
+   "phonetic": "wàn jìng",
+   "explanation": "千山万径互文见义，极言天地间空无一人。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "蓑笠翁",
+   "occurrence": 1,
+   "phonetic": "suō lì wēng",
+   "explanation": "披蓑衣戴斗笠的渔翁，柳宗元贬谪永州时的自况。"
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "id": "poem_tang_zhangzhihe_yugezi",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "張志和",
+ "title": "漁歌子",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《唐宋諸賢絕妙詞選》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "西塞山前白鷺飛，桃花流水鱖魚肥。",
+  "青篛笠，綠蓑衣，斜風細雨不須歸。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "鱖魚",
+   "occurrence": 1,
+   "phonetic": "guì yú",
+   "explanation": "桃花汛期的大口淡水鱼，肉最肥美。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "篛笠",
+   "occurrence": 1,
+   "phonetic": "ruò lì",
+   "explanation": "箬竹叶编的斗笠。篛同箬。"
+  }
+ ],
+ "_stanza_breaks": null
+}

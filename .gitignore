@@ -9,3 +9,7 @@ src-tauri/gen/schemas/
 # macOS
 .DS_Store
 ._*
+# macOS exFAT 卷 AppleDouble 元数据
+._*
+.DS_Store
+scripts/build/

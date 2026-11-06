@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_menghaoran_sujiandejiang",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "孟浩然",
+ "title": "宿建德江",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "移舟泊煙渚，日暮客愁新。",
+  "野曠天低樹，江清月近人。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "移舟",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "把船缓缓移靠江岸，即下句泊烟渚的动态过程。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "煙渚",
+   "occurrence": 1,
+   "phonetic": "yān zhǔ",
+   "explanation": "暮霭朦胧中的小洲。渚为水中小块陆地。"
+  }
+ ]
+}

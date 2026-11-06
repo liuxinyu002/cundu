@@ -1,0 +1,42 @@
+{
+ "id": "prose_liang_wujun_yuzhuyuansi",
+ "category": "prose",
+ "era_or_period": "南朝梁",
+ "author": "吳均",
+ "title": "與朱元思書",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "山水小品",
+ "split_style": "none",
+ "source_reference": "《六朝文絜》（維基文庫；底本題《與宋元思書》）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "風煙俱淨，天山共色，從流飄蕩，任意東西。自富陽至桐廬，一百許里，奇山異水，天下獨絕。",
+  "水皆縹碧，千丈見底，游魚細石，直視無礙。急湍甚箭，猛浪若奔。",
+  "夾岸高山，皆生寒樹，負勢競上，互相軒邈；爭高直指，千百成峰。",
+  "泉水激石，泠泠作響。好鳥相鳴，嚶嚶成韻。蟬則千轉不窮，猿則百叫無絕。",
+  "鳶飛戾天者，望峰息心；經綸世務者，窺谷忘返。",
+  "橫柯上蔽，在晝猶昏；疏條交映，有時見日。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "縹碧",
+   "occurrence": 1,
+   "phonetic": "piǎo bì",
+   "explanation": "淡青绿色，写富春江水色之浅碧。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 4,
+   "term": "鳶飛戾天",
+   "occurrence": 1,
+   "phonetic": "yuān fēi lì tiān",
+   "explanation": "语出《诗经》，喻追逐名利的世人。戾，至。"
+  }
+ ]
+}

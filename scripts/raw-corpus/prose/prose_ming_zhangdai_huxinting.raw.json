@@ -1,0 +1,48 @@
+{
+ "id": "prose_ming_zhangdai_huxinting",
+ "category": "prose",
+ "era_or_period": "明",
+ "author": "張岱",
+ "title": "湖心亭看雪",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "山水小品",
+ "split_style": "none",
+ "source_reference": "《陶庵夢憶》卷三（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "崇禎五年十二月，余住西湖。大雪三日，湖中人鳥聲俱絕。",
+  "是日更定矣，余拏一小舟，擁毳衣爐火，獨往湖心亭看雪。霧凇沆碭，天與雲、與山、與水，上下一白。湖上影子，惟長堤一痕，湖心亭一點，與余舟一芥，舟中人兩三粒而已。",
+  "到亭上，有兩人鋪氈對坐，一童子燒酒，爐正沸。見余大喜曰：「湖中焉得更有此人！」拉余同飲，余強飲三大白而別。問其姓氏，是金陵人，客此。",
+  "及下船，舟子喃喃曰：「莫說相公癡，更有癡似相公者。」"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "拏",
+   "occurrence": 1,
+   "phonetic": "ná",
+   "explanation": "通「拿」，此处指撑划小船。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "毳衣",
+   "occurrence": 1,
+   "phonetic": "cuì yī",
+   "explanation": "细毛皮衣。拥毳衣炉火，极寒中独往。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "沆碭",
+   "occurrence": 1,
+   "phonetic": "hàng dàng",
+   "explanation": "水汽弥漫、白茫茫一片的样子。"
+  }
+ ]
+}

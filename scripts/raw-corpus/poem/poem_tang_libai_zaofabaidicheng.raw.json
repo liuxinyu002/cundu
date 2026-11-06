@@ -1,0 +1,46 @@
+{
+ "id": "poem_tang_libai_zaofabaidicheng",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "李白",
+ "title": "早發白帝城",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "朝辭白帝彩雲間，千里江陵一日還。",
+  "兩岸猨聲啼不盡，輕舟已過萬重山。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "辭",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "告辞。彩云间写白帝城之高，轻舟下江之速由此生。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "白帝",
+   "occurrence": 1,
+   "phonetic": "bái dì",
+   "explanation": "白帝城，今重庆奉节，地扼长江三峡入口。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "啼不盡",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "两岸猿声未歇，轻舟已过万重山。通行本一作「啼不住」。"
+  }
+ ]
+}

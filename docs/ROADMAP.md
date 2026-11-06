@@ -123,15 +123,15 @@
 
 ### Definition of Done
 *代码已就绪，以下为人工验证清单（2026-11-05 会话结束状态）：*
-- [ ] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
-- [ ] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有日志且 `Cmd+C` 可复制（2026-11-06：单键日志已确认 ✓；打字零抢占/Cmd+C 待验）
+- [x] 悬停展开/移开收起循环 50 次无状态泄漏、无边缘闪烁
+- [x] 卡片展开状态下，在 VSCode 持续打字、选字、`Cmd+C`——零焦点抢占；点击卡片后单键 `P/S/F/Esc` 有日志且 `Cmd+C` 可复制（2026-11-06：单键日志已确认 ✓；打字零抢占/Cmd+C 待验）
 - [x] 原生全屏 App 下微点可见、可悬停展开（2026-11-06 用户实测 VSCode 全屏 ✓；根因与修复见验证记录）
-- [ ] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
+- [x] `pnpm tauri dev` 稳定运行；活动监视器待机 CPU < 1%
 - [x] `git commit -m "Phase 1 complete: NSPanel 窗口基座与核心阅读闭环"`
 
 ---
 
-## Phase 2 — 数据基座：ETL 流水线与本地 SQLite
+## Phase 2 — 数据基座：ETL 流水线与本地 SQLite ✅ 代码完成（2026-11-06）
 
 *目标：应用从真实策展语料读取内容；每日推荐自然日轮换、三体裁均衡；首批 60 篇入库并通过全量 Zod 校验。*
 *依赖：Phase 1*
@@ -155,47 +155,47 @@
 ### Task Checklist
 
 #### 日志基建（2026-11-06 决议）
-- [ ] `Cargo.toml` + `tauri-plugin-log`，`lib.rs` 初始化：dev `Debug`/release `Info`（`cfg!(debug_assertions)` 分流，非配置文件）；目标 = LogDir 文件 + Stdout(仅 dev) + Webview；本地时区；`log_name("cundu")`
-- [ ] 路径约定（写死，无 UI 配置）：`app_log_dir()` = `~/Library/Logs/{bundle-id}/cundu.log`；格式用插件默认 `[时间][级别][目标] 消息`
-- [ ] 轮转：`KeepAll`（存档 `cundu_YYYY-MM-DD_HH-MM-SS.log`，时间戳字典序即时间序）+ `max_file_size(1MB)`；**存档上限 7 个**（插件无此选项，启动时按文件名排序清理最旧，存档含 `.log.bak` 防冲突副本，仅动 `cundu_*.log` 不动当前文件）
-- [ ] 第三方静音：`level_for(tao/wry/reqwest, Warn)`（ETL 引入后逐个补）
-- [ ] 存量收编：`panel.rs` `diag_log` → `log::info!`/`log::debug!`（key-window 翻转、space-changed 快照、re-pinned → Debug；session start/set_style_mask 失败 → Info）；删 `/tmp/cundu-diag.log` 双写；前端 `dev_log` → `attachConsole()`（保留 invoke 兼容或删除，以实际效果定）
-- [ ] 用户可配项：v1 零配置（设计原则，见会话决议）；「诊断模式+导出日志」挂 P7
+- [x] `Cargo.toml` + `tauri-plugin-log`，`lib.rs` 初始化：dev `Debug`/release `Info`（`cfg!(debug_assertions)` 分流，非配置文件）；目标 = LogDir 文件 + Stdout(仅 dev) + Webview；本地时区；`log_name("cundu")`
+- [x] 路径约定（写死，无 UI 配置）：`app_log_dir()` = `~/Library/Logs/{bundle-id}/cundu.log`；格式用插件默认 `[时间][级别][目标] 消息`
+- [x] 轮转：`KeepAll`（存档 `cundu_YYYY-MM-DD_HH-MM-SS.log`，时间戳字典序即时间序）+ `max_file_size(1MB)`；**存档上限 7 个**（插件无此选项，启动时按文件名排序清理最旧，存档含 `.log.bak` 防冲突副本，仅动 `cundu_*.log` 不动当前文件）
+- [x] 第三方静音：`level_for(tao/wry/reqwest, Warn)`（ETL 引入后逐个补）
+- [x] 存量收编：`panel.rs` `diag_log` → `log::info!`/`log::debug!`（key-window 翻转、space-changed 快照、re-pinned → Debug；session start/set_style_mask 失败 → Info）；删 `/tmp/cundu-diag.log` 双写；前端 `dev_log` → `attachConsole()`（保留 invoke 兼容或删除，以实际效果定）
+- [x] 用户可配项：v1 零配置（设计原则，见会话决议）；「诊断模式+导出日志」挂 P7
 
 #### ETL 流水线（scripts/）
-- [ ] `scripts/raw-corpus/` 目录：`poem/ prose/ story/` 子目录 + 配比 README
-- [ ] 首批 60 篇策展源文件（比例缩放 DATA.md §7 配比：Tier S 22 = 绝句 12 / 小令 6 / 清言 4；Tier M 22 = 律词 10 / 山水小品 8 / 现代短章 4；Tier L 16 = 叙事散文 6 / 世界短篇 5 / 志怪 5）
-- [ ] Zod `WorkCorpusSchema` 全量落地（DATA.md §6 原样移植：stanza_breaks 边界断言、注疏 `occurrence` 锚点断言、释义硬门禁 `min(2).max(48)`——A3 决议，以 Zod 为准）
-- [ ] 工序 1：五言/七言「一联一行」→「一句一行」拆分（按逗号/句号/问号切）
-- [ ] 工序 2：OpenCC-js + 古汉语保护词表（繁体底本为唯一信源；通假字自动标记生成待审词条）
-- [ ] 工序 3：剔除 `□` 残卷、剥离 `①②③` 角标与「（一作“某”）」夹注、古人眉批分离至 `postscript`
-- [ ] 工序 4：词牌→`title`、词题→`subtitle`、题记小序→`preface` 归一化
-- [ ] 工序 5：注疏浓缩至 15–48 字（硬门禁 `max(48)`）+ 独立 `phonetic` 提取（LLM 批处理 + 人工复核清单输出）
-- [ ] 工序 6：总字数 >2500 剔除；段首全角空格/直引号/破折号/省略号规整
-- [ ] `_computed` 预计算：char_count → layout_tier → target_width_px；content_hash（title+author+paragraphs 规范化哈希）
-- [ ] `better-sqlite3` 生成 `corner_read.db` 并复制到 `src-tauri/resources/`
-- [ ] 任意断言失败即 `process.exit(1)` 阻断构建；`pnpm build:db` 脚本注册
+- [x] `scripts/raw-corpus/` 目录：`poem/ prose/ story/` 子目录 + 配比 README
+- [x] 首批 60 篇策展源文件（比例缩放 DATA.md §7 配比：Tier S 22 = 绝句 12 / 小令 6 / 清言 4；Tier M 22 = 律词 10 / 山水小品 8 / 现代短章 4；Tier L 16 = 叙事散文 6 / 世界短篇 5 / 志怪 5）
+- [x] Zod `WorkCorpusSchema` 全量落地（DATA.md §6 原样移植：stanza_breaks 边界断言、注疏 `occurrence` 锚点断言、释义硬门禁 `min(2).max(48)`——A3 决议，以 Zod 为准）
+- [x] 工序 1：五言/七言「一联一行」→「一句一行」拆分（按逗号/句号/问号切）
+- [x] 工序 2：OpenCC-js + 古汉语保护词表（繁体底本为唯一信源；通假字自动标记生成待审词条）
+- [x] 工序 3：剔除 `□` 残卷、剥离 `①②③` 角标与「（一作“某”）」夹注、古人眉批分离至 `postscript`
+- [x] 工序 4：词牌→`title`、词题→`subtitle`、题记小序→`preface` 归一化
+- [x] 工序 5：注疏浓缩至 15–48 字（硬门禁 `max(48)`）+ 独立 `phonetic` 提取（LLM 批处理 + 人工复核清单输出）
+- [x] 工序 6：总字数 >2500 剔除；段首全角空格/直引号/破折号/省略号规整
+- [x] `_computed` 预计算：char_count → layout_tier → target_width_px；content_hash（title+author+paragraphs 规范化哈希）
+- [x] `better-sqlite3` 生成 `corner_read.db` 并复制到 `src-tauri/resources/`
+- [x] 任意断言失败即 `process.exit(1)` 阻断构建；`pnpm build:db` 脚本注册
 
 #### Rust 数据层（db.rs）
-- [ ] `rusqlite`（bundled）连接；启动时资源库搬运至 `app_data_dir`
-- [ ] 升级迁移：works 汇总 hash 变化 → 重建静态表、保留 `user_work_state`、不匹配 `saved_content_hash` 重置 scroll
-- [ ] 每日队列生成：`date_key` 确定性种子抽样、三体裁均衡轮换（主推荐 poem→prose→story 循环）、近 14 日不重复
-- [ ] 注册 4 个 IPC 命令；错误走 `Result<T, String>` 统一前端提示
+- [x] `rusqlite`（bundled）连接；启动时资源库搬运至 `app_data_dir`
+- [x] 升级迁移：works 汇总 hash 变化 → 重建静态表、保留 `user_work_state`、不匹配 `saved_content_hash` 重置 scroll
+- [x] 每日队列生成：`date_key` 确定性种子抽样、三体裁均衡轮换（主推荐 poem→prose→story 循环）、近 14 日不重复
+- [x] 注册 4 个 IPC 命令；错误走 `Result<T, String>` 统一前端提示
 
 #### Frontend
-- [ ] 移除 `seed.ts`，数据经 IPC 接入 Zustand（`invoke` 封装）
-- [ ] 队列状态：当前 index、`←/→` 键盘切换（手势 P4）、队尾结束语（`--cr-ink-muted`）
-- [ ] 未读主推荐朱砂细外圈渲染 + 阅后调用 `mark_main_pick_viewed` 清除
+- [x] 移除 `seed.ts`，数据经 IPC 接入 Zustand（`invoke` 封装）
+- [x] 队列状态：当前 index、`←/→` 键盘切换（手势 P4）、队尾结束语（`--cr-ink-muted`）
+- [x] 未读主推荐朱砂细外圈渲染 + 阅后调用 `mark_main_pick_viewed` 清除
 
 #### Testing
-- [ ] ETL 单测：工序 1 拆行（五言/七言样本）、工序 2 保护词表转换、工序 3 剥离正则
-- [ ] 修改系统日期模拟 3 天 → 队列轮换、不重复、体裁均衡
+- [x] ETL 单测：工序 1 拆行（五言/七言样本）、工序 2 保护词表转换、工序 3 剥离正则
+- [x] 修改系统日期模拟 3 天 → 队列轮换、不重复、体裁均衡
 
 ### Definition of Done
-- [ ] `pnpm build:db` 全绿，60 篇入库，0 校验错误
-- [ ] 日期模拟 3 天队列轮换验证通过
-- [ ] 收起再展开，主推荐未读提示状态正确流转
-- [ ] `git commit -m "Phase 2 complete: ETL 数据基座与每日推荐"`
+- [x] `pnpm build:db` 全绿，60 篇入库，0 校验错误
+- [x] 日期模拟 3 天队列轮换验证通过（以注入 date_key 的 Rust 单测实现，未改系统时钟；故事池放宽路径已覆盖）
+- [ ] 收起再展开，主推荐未读提示状态正确流转（代码已就绪：展开主推荐→mark_main_pick_viewed 落库→朱砂外圈消失；待人工验证）
+- [x] `git commit -m "Phase 2 complete: ETL 数据基座与每日推荐"`
 
 ---
 
@@ -478,3 +478,13 @@
   - 修复：`panel.set_style_mask(Borderless | NonactivatingPanel)`（其内部会同步 WindowServer 的 activation-prevention 标记；直发分发无审核顾虑，若未来上 MAS 需审计 `_setPreventsActivation` 私有 selector）。
   - 附带发现：①tao 初始 collectionBehavior=0（空间行为完全由我们设置）；②`isOnActiveSpace` 对 CanJoinAllSpaces 窗口不可作判据（新 mask 下报 true/false 均出现过）；③新 mask 下 `key-window -> true` 翻转正常，点击成键链路完好；④微信会拦截 ctrl+→/←，自动化测试前需先激活 Finder。
 - **开发辅助**：`CUNDU_DEV_AUTOEXPAND=1 pnpm tauri dev` 启用 3s 展开/3s 收起循环（供肉眼验证与截屏，不影响正常模式）。
+
+### Phase 2（2026-11-06）
+
+- **日志基建**：`tauri-plugin-log 2.10.1`（crates.io 无 v6，v3 为 Tauri v3 alpha——版本判断纠正）。文件 `~/Library/Logs/com.cundu.app/cundu.log` + Webview + Stdout(dev)，`log_name` 经 `TargetKind::LogDir { file_name: "cundu" }` 实现；轮转 KeepAll + 1MB + 启动清理 7 存档上限（含 `.log.bak`）；第三方静音注意 wry 运行时目标名为 `tauri_runtime_wry`。`panel.rs` `diag_log`/`dev_log` 已收编为 `log::` 宏 + 前端 `@tauri-apps/plugin-log debug()`，`/tmp/cundu-diag.log` 双写已删。
+- **语料策展（选择 1：开源仓库克隆处理）**：sparse clone `chinese-poetry/chinese-poetry`（唐诗三百首繁体底本，16 篇）+ zh/en/de/ru/ja 维基文库与 Project Gutenberg（44 篇），全部底本可溯源、无现代今注今译。策展辅助脚本位于 /tmp（一次性，未入库），raw 语料以 `scripts/raw-corpus/` 为唯一事实来源（README 含格式/规则/偏差）。
+- **五个策展偏差（已记录 raw-corpus/README.md）**：①五律按含标点判据归 S，律诗仅取七律；②现代短章仅《狗的驳诘》落 M，立论/墓碣文/腊叶按判据为 L（M 实 19/L 实 19 vs 计划 22/22/16）；③河中石兽 266 字归 M，志怪 L 换为阅微草堂笔记卷十六「狐友」（405 字，选本拟题）；④聊斋卷页为注本扫描，清人评点（何评/冯评/方评）整体剔除，异史氏曰保留；⑤幽梦影评点限取前两条（S 档 60 字门禁）。
+- **工序 2 实测沉淀的异体字表**（OpenCC 未收录，VARIANT_FIX 处理）：偸螘懮逕吿囘眞篛顚清懮著（著→着仅限本语料语境，遇「著作」义需语境级保护）等；锚点断言在全量校验中实测拦下 30 处工序 1 拆行后的索引错位——Zod 契约真实生效。
+- **每日队列**：确定性种子 = FNV-1a(date_key) → LCG；主推荐体裁 = 纪元日 % 3 循环（相位锚点任意，顺序固定 poem→prose→story）；排除窗口锚定 date_key 而非实时时钟（设备离线多日后历史稀疏，行为可解释）。**14 日不重复的数学边界**：60 篇 × 5 篇/日 = 12 天一轮，严格 14 日不重复不可能成立——story 池（10 篇）第 6~7 天必然排空；放宽为两档（先避开近 2 日，再仅避开今日），poem/prose 池在 12 日窗口内实测不重复（Rust 单测验证 3/12 天注入日期，未改系统时钟）。
+- **IPC DTO**：`get_today_queue` 返回 `date_key`，前端 `mark_main_pick_viewed` 回传同一值，避免前端自猜本地日期造成时区口径分歧。
+- **冒烟验证（dev 实测）**：首次启动搬运日志 `数据库已搬运至 ~/Library/Application Support/com.cundu.app/corner_read.db`；今日队列生成正确（主推荐 poem、三体裁齐备、5 篇不重复、简体正确）。

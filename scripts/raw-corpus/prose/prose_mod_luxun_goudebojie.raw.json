@@ -1,0 +1,39 @@
+{
+ "id": "prose_mod_luxun_goudebojie",
+ "category": "prose",
+ "era_or_period": "現代",
+ "author": "魯迅",
+ "title": "狗的駁詰",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "現代短章",
+ "split_style": "none",
+ "source_reference": "《野草》（1948 魯迅全集掃描本，維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "我夢見自己在隘巷中行走，衣履破碎，像乞食者。",
+  "一條狗在背後叫起來了。",
+  "我傲慢地回顧，叱咤說：",
+  "『呔！住口！你這勢利的狗！』",
+  "『嘻嘻！』他笑了，還接着說，『不敢，愧不如人呢。』",
+  "『什麽！』我氣憤了，覺得這是一個極端的侮辱。",
+  "『我慚愧：我終於還不知道分別銅和銀；還不知道分別布和綢；還不知道分別官和民；還不知道分別主和奴；還不知道……。』",
+  "我逃走了。",
+  "『且慢！我們再談談……。』他在後面大聲挽留。",
+  "我一徑逃走，儘力地走，直到逃出夢境，躺在自己的牀上。",
+  "（一九二五年四月二十三日。）"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "駁詰",
+   "occurrence": 1,
+   "phonetic": "bó jié",
+   "explanation": "反驳诘问。势利狗反唇相讥，人反无以自答。"
+  }
+ ]
+}

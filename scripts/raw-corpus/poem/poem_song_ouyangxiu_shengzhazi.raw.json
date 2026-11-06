@@ -1,0 +1,35 @@
+{
+ "id": "poem_song_ouyangxiu_shengzhazi",
+ "category": "poem",
+ "era_or_period": "宋",
+ "author": "歐陽修",
+ "title": "生查子",
+ "subtitle": "元夕",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《歐陽文忠公文集·近體樂府》（維基文庫；一說朱淑真作）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "去年元夜時，花市燈如晝。",
+  "月上柳梢頭，人約黃昏後。",
+  "今年元夜時，月與燈依舊。",
+  "不見去年人，淚濕春衫袖。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "人約黃昏後",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "元宵夜观灯相会的旧约，为下阕人非作铺垫。"
+  }
+ ],
+ "_stanza_breaks": [
+  1
+ ]
+}

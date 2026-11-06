@@ -1,0 +1,35 @@
+{
+ "id": "poem_tang_baijuyi_xiangsi_ci",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "白居易",
+ "title": "長相思",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《唐宋諸賢絕妙詞選》卷一（維基文庫 四部叢刊本）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "汴水流，泗水流，流到瓜州古渡頭。",
+  "吳山點點愁。",
+  "思悠悠，恨悠悠，恨到歸時方始休。",
+  "月明人倚樓。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "吳山點點愁",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "远山如愁眉紧蹙，山愁即人心头之愁。"
+  }
+ ],
+ "_stanza_breaks": [
+  1
+ ]
+}

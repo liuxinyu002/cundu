@@ -1,0 +1,40 @@
+{
+ "id": "poem_song_liqingzhao_rumeng_zuoye",
+ "category": "poem",
+ "era_or_period": "宋",
+ "author": "李清照",
+ "title": "如夢令",
+ "subtitle": "昨夜雨疏風驟",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《漱玉詞》（維基文庫 漱玉詞本）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "昨夜雨疏風驟，濃睡不消殘酒。",
+  "試問捲簾人，卻道海棠依舊。",
+  "知否，知否？應是綠肥紅瘦。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "綠肥紅瘦",
+   "occurrence": 1,
+   "phonetic": "lǜ féi hóng shòu",
+   "explanation": "叶茂花残。以肥瘦状木本花叶，语新意隽。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "捲簾人",
+   "occurrence": 1,
+   "phonetic": "juǎn lián rén",
+   "explanation": "正在卷帘的侍女。捲通卷。"
+  }
+ ],
+ "_stanza_breaks": null
+}

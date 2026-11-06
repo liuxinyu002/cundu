@@ -1,0 +1,30 @@
+{
+ "id": "poem_tang_menghaoran_chunxiao",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "孟浩然",
+ "title": "春曉",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "春眠不覺曉，處處聞啼鳥。",
+  "夜來風雨聲，花落知多少。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "知多少",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "问落花几多，实惜春光之短促，不着一愁字。"
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "id": "prose_liang_taohongjing_daxiezhongshu",
+ "category": "prose",
+ "era_or_period": "南朝梁",
+ "author": "陶弘景",
+ "title": "答謝中書書",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "山水小品",
+ "split_style": "none",
+ "source_reference": "《全梁文》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "山川之美，古來共談。高峰入雲，清流見底。兩岸石壁，五色交輝。青林翠竹，四時俱備。曉霧將歇，猿鳥亂鳴；夕日欲頹，沉鱗競躍。實是欲界之仙都。自康樂以來，未復有能與其奇者。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "康樂",
+   "occurrence": 1,
+   "phonetic": "kāng lè",
+   "explanation": "谢灵运袭封康乐公，南朝山水诗祖师。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "沉鱗",
+   "occurrence": 1,
+   "phonetic": "chén lín",
+   "explanation": "水底的游鱼。竞跃与猿鸟乱鸣相应。"
+  }
+ ]
+}

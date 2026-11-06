@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_baijuyi_wenliushijiu",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "白居易",
+ "title": "問劉十九",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "綠螘新醅酒，紅泥小火壚。",
+  "晚來天欲雪，能飲一杯無。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "綠螘",
+   "occurrence": 1,
+   "phonetic": "lǜ yǐ",
+   "explanation": "新酿米酒未滤，浮起的微绿色酒渣细如蚁。螘同蚁。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "晚來天欲雪",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "暮色中天将落雪，正是邀友围炉的最好时节。"
+  }
+ ]
+}

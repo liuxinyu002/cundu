@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import type { Work } from "../data/seed";
-import { seedQueue } from "../data/seed";
+import type { Work } from "../types/work";
+import { useLibrary } from "./useLibrary";
 
 /*
  * 核心状态机（DESIGN §2.1）：
@@ -80,6 +80,14 @@ function estimateCardRect(work: Work): Rect {
   return clampToEnvelope(inflate(card, BUFFER_PX));
 }
 
+/** 队尾结束语页的预估卡片（固定小卡） */
+const END_CARD: Rect = {
+  x: ENVELOPE.width - BUFFER_PX - 240,
+  y: ENVELOPE.height / 2 - 70,
+  width: 240,
+  height: 110,
+};
+
 function clampToEnvelope(rect: Rect): Rect {
   const x = Math.max(0, Math.min(rect.x, ENVELOPE.width - 1));
   const y = Math.max(0, rect.y);
@@ -94,6 +102,7 @@ function pushRegion(kind: RegionKind, rect: Rect) {
 
 interface ReaderMachine {
   phase: Phase;
+  /** 队列游标：0..works.length；等于 works.length 时为队尾结束语页 */
   queueIndex: number;
   /** 蓄力被速度过滤拒绝后，必须先离开热区才能再次蓄力 */
   rejected: boolean;
@@ -106,6 +115,9 @@ interface ReaderMachine {
   /** ReadingCard 渲染后实测卡片矩形，覆盖预估值 */
   refreshCardRect: (rect: Rect) => void;
   registerVelocityGate: (gate: (() => boolean) | null) => void;
+  /** 键盘切篇（←/→/J/K）；手势切篇 P4 接入，共用本入口 */
+  queueNext: () => void;
+  queuePrev: () => void;
 }
 
 export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
@@ -162,10 +174,17 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     const { phase, queueIndex } = get();
     if (phase === "EXPANDED") return;
     chargeTimer = null;
-    const work = seedQueue[queueIndex];
+    const works = useLibrary.getState().works;
+    if (works.length === 0) return; // 队列未就绪时不展开
     // 先推送预估区域（渲染后 refreshCardRect 实测覆盖），
     // 避免光标从热区移向卡片的瞬间被误判离开区域。
-    pushRegion("card", estimateCardRect(work));
+    const rect =
+      queueIndex >= works.length
+        ? END_CARD
+        : estimateCardRect(works[queueIndex]);
+    pushRegion("card", rect);
+    // 未读主推荐：展开即阅（P2 语义），Rust 侧落库
+    if (queueIndex === 0) useLibrary.getState().markMainViewed();
     set({ phase: "EXPANDED" });
   },
 
@@ -191,6 +210,28 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
 
   registerVelocityGate: (gate) => {
     velocityGate = gate;
+  },
+
+  queueNext: () => {
+    const { phase, queueIndex } = get();
+    if (phase !== "EXPANDED") return; // 手势/键切篇限展开态（P4 扩 GRACE_EXIT）
+    const works = useLibrary.getState().works;
+    if (queueIndex >= works.length) return; // 已在队尾结束语页
+    const next = queueIndex + 1;
+    set({ queueIndex: next });
+    const rect =
+      next >= works.length ? END_CARD : estimateCardRect(works[next]);
+    pushRegion("card", rect);
+  },
+
+  queuePrev: () => {
+    const { phase, queueIndex } = get();
+    if (phase !== "EXPANDED") return;
+    if (queueIndex === 0) return;
+    const works = useLibrary.getState().works;
+    const prev = Math.min(queueIndex - 1, works.length - 1);
+    set({ queueIndex: prev });
+    pushRegion("card", estimateCardRect(works[prev]));
   },
 }));
 

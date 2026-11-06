@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_wangwei_zhuliguan",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "王維",
+ "title": "竹里館",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "獨坐幽篁裏，彈琴復長嘯。",
+  "深林人不知，明月來相照。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "竹里館",
+   "occurrence": 1,
+   "phonetic": "zhú lǐ guǎn",
+   "explanation": "辋川竹林中的精舍，王维晚年隐居吟咏之所。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "深林",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "竹林深处，与题中竹里馆互文，非寻常丛林。"
+  }
+ ]
+}

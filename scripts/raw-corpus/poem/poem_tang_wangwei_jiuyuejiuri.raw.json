@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_wangwei_jiuyuejiuri",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "王維",
+ "title": "九月九日憶山東兄弟",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "獨在異鄉爲異客，每逢佳節倍思親。",
+  "遙知兄弟登高處，遍插茱萸少一人。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "山東",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "指华山以东蒲州（今山西永济）的故乡兄弟，非今山东省。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "茱萸",
+   "occurrence": 1,
+   "phonetic": "zhū yú",
+   "explanation": "重阳登高所佩香木，古俗云可辟邪去灾。"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_gudao_xunyinzhe",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "賈島",
+ "title": "尋隱者不遇",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "松下問童子，言師採藥去。",
+  "只在此山中，雲深不知處。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "松下問童子",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "问答体：访而不遇，只从童子三答中见全貌。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "只在此山中",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "童子答语，师在云深不知处，寻者惘然。"
+  }
+ ]
+}

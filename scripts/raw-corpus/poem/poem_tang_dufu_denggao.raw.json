@@ -1,0 +1,48 @@
+{
+ "id": "poem_tang_dufu_denggao",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "杜甫",
+ "title": "登高",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言律詩",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "風急天高猨嘯哀，渚清沙白鳥飛迴。",
+  "無邊落木蕭蕭下，不盡長江衮衮來。",
+  "萬里悲秋常作客，百年多病獨登臺。",
+  "艱難苦恨繁霜鬢，潦倒新停濁酒桮。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "渚",
+   "occurrence": 1,
+   "phonetic": "zhǔ",
+   "explanation": "水中小洲。渚清沙白，小景映大景，秋气逼人。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 4,
+   "term": "常作客",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "万里悲秋作客，长期漂泊是悲的第一层。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 7,
+   "term": "新停濁酒桮",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "因病新近戒酒，郁结无由浇，悲上添悲。"
+  }
+ ]
+}

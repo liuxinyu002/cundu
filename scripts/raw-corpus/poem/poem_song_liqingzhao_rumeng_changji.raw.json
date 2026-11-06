@@ -1,0 +1,32 @@
+{
+ "id": "poem_song_liqingzhao_rumeng_changji",
+ "category": "poem",
+ "era_or_period": "宋",
+ "author": "李清照",
+ "title": "如夢令",
+ "subtitle": "常記溪亭日暮",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《漱玉詞》（維基文庫 漱玉詞本）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "常記溪亭日暮，沉醉不知歸路。",
+  "興盡晚回舟，誤入藕花深處。",
+  "爭渡，爭渡，驚起一灘鷗鷺。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "藕花",
+   "occurrence": 1,
+   "phonetic": "ǒu huā",
+   "explanation": "即荷花。误入深处，正见兴尽忘归之态。"
+  }
+ ],
+ "_stanza_breaks": null
+}

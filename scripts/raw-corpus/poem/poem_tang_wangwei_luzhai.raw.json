@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_wangwei_luzhai",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "王維",
+ "title": "鹿柴",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "空山不見人，但聞人語響。",
+  "返景入深林，復照青苔上。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "鹿柴",
+   "occurrence": 1,
+   "phonetic": "lù zhài",
+   "explanation": "王维辋川别业胜景之一。柴同寨，栅篱义，地名读 zhài。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "返景",
+   "occurrence": 1,
+   "phonetic": "fǎn yǐng",
+   "explanation": "返景即返影，落日回光。古本作景，影之后起字，勿改。"
+  }
+ ]
+}

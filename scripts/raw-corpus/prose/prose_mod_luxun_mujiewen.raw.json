@@ -1,0 +1,49 @@
+{
+ "id": "prose_mod_luxun_mujiewen",
+ "category": "prose",
+ "era_or_period": "現代",
+ "author": "魯迅",
+ "title": "墓碣文",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "現代短章",
+ "split_style": "none",
+ "source_reference": "《野草》（1948 魯迅全集掃描本，維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "我夢見自己正和墓碣對立，讀着上面的刻辭。那墓碣似是沙石所製，剝落很多，又有苔蘚叢生，僅存有限的文句！",
+  "『……於浩歌狂熱之際中寒；於天上看見深淵。於一切眼中看見無所有；於無所希望中得救。……",
+  "『……有一遊魂，化為長蛇，口有毒牙。不以嚙人，自嚙其身，終以殞顚。……",
+  "『……離開！……』",
+  "我繞到碣後，纔見孤墳，上無草木，且已頹壞。卽從大闕口中，窺見死屍，胸腹俱破，中無心肝。而臉上卻絕不顯哀樂之狀，但濛濛如煙然。",
+  "我在疑懼中不及迴身，然而已看見墓碣陰面的殘存的文句！",
+  "『……抉心自食，欲知本味。創痛酷烈，本味何能知？……",
+  "『……痛定之後，徐徐食之。然其心已陳舊，本味又何由知？……",
+  "『……答我。否則，離開！……』",
+  "我就要離開。而死屍已在墳中坐起，口脣不動，然而說──",
+  "『待我成塵時，你將見我的微笑！』",
+  "我疾走，不敢反顧，生怕看見他的追隨。",
+  "（一九二五年六月十七日。）"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "墓碣",
+   "occurrence": 1,
+   "phonetic": "mù jié",
+   "explanation": "圆顶的墓碑。碣文即碑上刻辞。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "殞顚",
+   "occurrence": 1,
+   "phonetic": "yǔn diān",
+   "explanation": "殒颠，死亡。顚同颠。"
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "id": "poem_song_luyou_busuanzi",
+ "category": "poem",
+ "era_or_period": "南宋",
+ "author": "陸游",
+ "title": "卜算子",
+ "subtitle": "詠梅",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "小令",
+ "split_style": "none",
+ "source_reference": "《劍南詩稿》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "驛外斷橋邊，寂寞開無主。",
+  "已是黃昏獨自愁，更著風和雨。",
+  "無意苦爭春，一任群芳妒。",
+  "零落成泥碾作塵，只有香如故。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "更著",
+   "occurrence": 1,
+   "phonetic": "gèng zhuó",
+   "explanation": "又遭逢。著同着，遭受义。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "碾作塵",
+   "occurrence": 1,
+   "phonetic": "niǎn zuò chén",
+   "explanation": "调落后被车马碾入泥土，极言零落之惨。"
+  }
+ ],
+ "_stanza_breaks": [
+  1
+ ]
+}

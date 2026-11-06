@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_weiyingwu_chuzhouxijian",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "韋應物",
+ "title": "滁州西澗",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "獨憐幽草澗邊生，上有黃鸝深樹鳴。",
+  "春潮帶雨晚來急，野渡無人舟自橫。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "幽草",
+   "occurrence": 1,
+   "phonetic": "yōu cǎo",
+   "explanation": "涧边自生的幽静小草，自甘寂寞之象，与黄鹂对举。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "野渡",
+   "occurrence": 1,
+   "phonetic": "yě dù",
+   "explanation": "荒郊无人管领的渡口，舟自横见无人用渡。"
+  }
+ ]
+}

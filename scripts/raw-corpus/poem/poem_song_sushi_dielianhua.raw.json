@@ -1,0 +1,39 @@
+{
+ "id": "poem_song_sushi_dielianhua",
+ "category": "poem",
+ "era_or_period": "北宋",
+ "author": "蘇軾",
+ "title": "蝶戀花",
+ "subtitle": "春景",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "中長調",
+ "split_style": "none",
+ "source_reference": "《東坡全集》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "花褪殘紅青杏小。",
+  "燕子飛時，綠水人家繞。",
+  "枝上柳綿吹又少。",
+  "天涯何處無芳草。",
+  "牆裏秋千牆外道。",
+  "牆外行人，牆裏佳人笑。",
+  "笑漸不聞聲漸悄。",
+  "多情卻被無情惱。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "柳綿",
+   "occurrence": 1,
+   "phonetic": "liǔ mián",
+   "explanation": "柳絮。柳绵将尽，春事阑珊。"
+  }
+ ],
+ "_stanza_breaks": [
+  3
+ ]
+}

@@ -1,0 +1,49 @@
+{
+ "id": "poem_song_liuyong_yulinling",
+ "category": "poem",
+ "era_or_period": "北宋",
+ "author": "柳永",
+ "title": "雨霖鈴",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "中長調",
+ "split_style": "none",
+ "source_reference": "《唐宋諸賢絕妙詞選》卷五（維基文庫 四部叢刊本）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "寒蟬凄切。",
+  "對長亭晚，驟雨初歇。",
+  "都門帳飲無緒，留戀處、蘭舟催發。",
+  "執手相看淚眼，竟無語凝噎。",
+  "念去去、千里煙波，暮靄沉沉楚天闊。",
+  "多情自古傷離別。",
+  "更那堪、冷落清秋節。",
+  "今宵酒醒何處？楊柳岸、曉風殘月。",
+  "此去經年，應是良辰好景虛設。",
+  "便縱有、千種風情，更與何人說？"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "蘭舟",
+   "occurrence": 1,
+   "phonetic": "lán zhōu",
+   "explanation": "木兰木造的船，催发的兰舟即送别之船。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 4,
+   "term": "暮靄",
+   "occurrence": 1,
+   "phonetic": "mù ǎi",
+   "explanation": "傍晚的云气。沉沉言其浓重无边。"
+  }
+ ],
+ "_stanza_breaks": [
+  4
+ ]
+}

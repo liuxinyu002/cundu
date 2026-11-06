@@ -1,0 +1,29 @@
+{
+ "id": "prose_song_sushi_songfengting",
+ "category": "prose",
+ "era_or_period": "北宋",
+ "author": "蘇軾",
+ "title": "記遊松風亭",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "山水小品",
+ "split_style": "none",
+ "source_reference": "《東坡志林》卷一（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "余嘗寓居惠州嘉祐寺，縱步松風亭下，足力疲乏，思欲就林止息。望亭宇尚在木末，意謂是如何得到？良久忽曰：「此間有甚麼歇不得處！」由是如掛鉤之魚，忽得解脫。若人悟此，雖兵陣相接，皷聲如雷霆，進則死敵，退則死法，當甚麼時也不妨熟歇。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "木末",
+   "occurrence": 1,
+   "phonetic": "mù mò",
+   "explanation": "树梢。亭宇如在树梢，极言其高。"
+  }
+ ]
+}

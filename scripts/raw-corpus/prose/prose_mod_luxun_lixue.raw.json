@@ -1,0 +1,38 @@
+{
+ "id": "prose_mod_luxun_lixue",
+ "category": "prose",
+ "era_or_period": "現代",
+ "author": "魯迅",
+ "title": "立論",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "現代短章",
+ "split_style": "none",
+ "source_reference": "《野草》（1948 魯迅全集掃描本，維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "我夢見自己正在小學校的講堂上預備作文，向老師請教立論的方法。",
+  "『難！』老師從眼鏡圈外斜射出眼光來，看着我，說。『我吿訴你一件事：——",
+  "『一家人家生了一個男孩，合家高興透頂了。滿月的時候，抱出來給客人看，——大概自然是想得一點好兆頭。",
+  "『一個說：「這孩子將來要發財的。」他於是得到一番感謝。",
+  "『一個說：「這孩子將來要做官的。」他於是收回幾句恭維。",
+  "『一個說：「這孩子將來是要死的。」他於是得到一頓大家合力的痛打。",
+  "『說要死的必然，說富貴的許謊。但說謊的得好報，說必然的遭打。你……』",
+  "『我願意既不謊人，也不遭打。那麽，老師，我得怎麽說呢？』",
+  "『那麽，你得說：「啊呀！這孩子呵！您瞧！多麽……。阿唷！哈哈！Hehe！he，hehehehe。」』",
+  "（一九二五年七月八日。）"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "立論",
+   "occurrence": 1,
+   "phonetic": "lì lùn",
+   "explanation": "确立论点。梦中请教立论，问的是说话做人之难。"
+  }
+ ]
+}

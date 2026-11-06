@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_weiyingwu_qiuye",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "韋應物",
+ "title": "秋夜寄丘二十二員外",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "五言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "懷君屬秋夜，散步詠涼天。",
+  "山空松子落，幽人應未眠。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "丘二十二員外",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "丘为排行二十二，曾任尚书郎，时隐居临平山。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "幽人",
+   "occurrence": 1,
+   "phonetic": "yōu rén",
+   "explanation": "隐士，此处指正在山中学道的丘为。"
+  }
+ ]
+}

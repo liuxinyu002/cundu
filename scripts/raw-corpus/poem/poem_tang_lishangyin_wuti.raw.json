@@ -1,0 +1,48 @@
+{
+ "id": "poem_tang_lishangyin_wuti",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "李商隱",
+ "title": "無題",
+ "subtitle": "相見時難",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言律詩",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "相見時難別亦難，東風無力百花殘。",
+  "春蠶到死絲方盡，蠟炬成灰淚始乾。",
+  "曉鏡但愁雲鬢改，夜吟應覺月光寒。",
+  "蓬山此去無多路，青鳥殷勤爲探看。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "絲",
+   "occurrence": 1,
+   "phonetic": "sī",
+   "explanation": "丝谐思，双关。春蚕至死方尽，喻思念至死方休。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 4,
+   "term": "曉鏡",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "晨起对镜梳妆，愁云鬓改，写别后憔悴之状。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 7,
+   "term": "青鳥",
+   "occurrence": 1,
+   "phonetic": "qīng niǎo",
+   "explanation": "西王母信使，后为传信使者的代称。"
+  }
+ ]
+}

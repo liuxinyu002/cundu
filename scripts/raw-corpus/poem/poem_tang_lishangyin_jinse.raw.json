@@ -1,0 +1,48 @@
+{
+ "id": "poem_tang_lishangyin_jinse",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "李商隱",
+ "title": "錦瑟",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言律詩",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "錦瑟無端五十絃，一絃一柱思華年。",
+  "莊生曉夢迷蝴蝶，望帝春心託杜鵑。",
+  "滄海月明珠有淚，藍田日暖玉生煙。",
+  "此情可待成追憶，只是當時已惘然。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "錦瑟",
+   "occurrence": 1,
+   "phonetic": "jǐn sè",
+   "explanation": "饰锦之瑟，弦柱华美。无端五十弦，兴逝年华之叹。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "望帝",
+   "occurrence": 1,
+   "phonetic": "wàng dì",
+   "explanation": "蜀王杜宇，号望帝，死后魂化杜鹃，啼声悲切。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 5,
+   "term": "藍田",
+   "occurrence": 1,
+   "phonetic": "lán tián",
+   "explanation": "蓝田山产美玉，日光煦照，玉气升腾可望不可即。"
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "id": "poem_song_liqingzhao_shengshengman",
+ "category": "poem",
+ "era_or_period": "宋",
+ "author": "李清照",
+ "title": "聲聲慢",
+ "subtitle": "秋情",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "中長調",
+ "split_style": "none",
+ "source_reference": "《漱玉詞》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "尋尋覓覓，冷冷清清，悽悽慘慘戚戚。",
+  "乍暖還寒時候，最難將息。",
+  "三杯兩盞淡酒，怎敵他、晚來風急？",
+  "雁過也，正傷心，卻是舊時相識。",
+  "滿地黃花堆積。憔悴損，如今有誰堪摘？",
+  "守著窗兒，獨自怎生得黑？",
+  "梧桐更兼細雨，到黃昏、點點滴滴。",
+  "這次第，怎一個愁字了得！"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 3,
+   "term": "舊時相識",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "南来旧雁曾捎过夫妻两地书信，见雁倍增亡国之痛。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 5,
+   "term": "怎生",
+   "occurrence": 1,
+   "phonetic": "zěn shēng",
+   "explanation": "宋人口语，怎么、怎样。"
+  }
+ ],
+ "_stanza_breaks": [
+  3
+ ]
+}

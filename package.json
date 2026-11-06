@@ -7,24 +7,46 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:db": "tsx scripts/validate-and-build-db.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-log": "^2.10.1",
     "@use-gesture/react": "^10.3.1",
     "motion": "^14.9.1",
+    "opencc-js": "^1.4.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.4",
     "@tauri-apps/cli": "^2",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "better-sqlite3": "^13.0.3",
     "tailwindcss": "^4.3.4",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "vitest": "^5.1.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  },
+  "vitest": {
+    "exclude": [
+      "**/node_modules/**",
+      "**/._*",
+      "**/.git/**"
+    ]
   }
 }

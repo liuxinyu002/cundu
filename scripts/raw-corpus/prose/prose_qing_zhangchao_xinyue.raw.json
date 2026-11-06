@@ -1,0 +1,31 @@
+{
+ "id": "prose_qing_zhangchao_xinyue",
+ "category": "prose",
+ "era_or_period": "清",
+ "author": "張潮",
+ "title": "新月",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "清言",
+ "split_style": "none",
+ "source_reference": "《幽夢影》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "新月恨其易沉，缺月恨其遲上。",
+  "孔東塘曰：「我唯以月之遲早爲睡之遲早耳。」",
+  "孫松坪曰：「第勿使浮雲點綴，塵滓太淸，足矣。」"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "缺月",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "残月。恨早迟，皆惜良辰难驻。"
+  }
+ ]
+}

@@ -29,19 +29,6 @@ use tauri_nspanel::objc2_foundation::NSNotificationName;
 // ...}、objc2_app_kit::NSEvent 与 objc2_foundation::{NSNotification, NSPoint, ...}，
 // 上述路径无需（也不可）重复导入。
 
-/// 诊断日志：终端 + /tmp/cundu-diag.log 双写（文件供外部工具读取）
-pub fn diag_log(msg: &str) {
-    use std::io::Write;
-    eprintln!("[cundu] {msg}");
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("/tmp/cundu-diag.log")
-    {
-        let _ = writeln!(f, "{msg}");
-    }
-}
-
 /// 包络尺寸（CSS px / 逻辑坐标）
 pub const ENVELOPE_W: f64 = 420.0;
 pub const ENVELOPE_H: f64 = 480.0;
@@ -129,7 +116,7 @@ impl Interaction {
         if let Ok(mut last) = self.key_state.try_lock() {
             if is_key != *last {
                 *last = is_key;
-                diag_log(&format!("key-window -> {is_key}"));
+                log::debug!("key-window -> {is_key}");
             }
         }
     }
@@ -160,9 +147,7 @@ pub fn set_region(
 }
 
 pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
-    // 诊断文件每次启动重置（必须在所有探针之前）
-    let _ = std::fs::write("/tmp/cundu-diag.log", b"");
-    diag_log("session start");
+    log::info!("session start");
 
     let window = app
         .get_webview_window("main")
@@ -176,7 +161,7 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     // 全屏空间下仍不可见（2026-11-06 实测定位，详见 ROADMAP 验证记录）
     let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
     if let Err(e) = panel.set_style_mask(mask) {
-        diag_log(&format!("set_style_mask FAILED: {e:?}"));
+        log::info!("set_style_mask FAILED: {e:?}");
     }
     panel.set_collection_behavior(
         // CanJoinAllSpaces + FullScreenAuxiliary：常规与全屏空间均可见（FR-09 决议变更）
@@ -209,11 +194,11 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             panel2
                 .as_panel()
                 .setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
-            diag_log(&format!(
+            log::debug!(
                 "re-pinned frame={:?} behavior={:?}",
                 panel2.as_panel().frame(),
                 panel2.as_panel().collectionBehavior()
-            ));
+            );
         });
     });
 
@@ -271,7 +256,7 @@ fn install_mouse_monitors(app: &AppHandle<Wry>) {
     if let Some(monitor) = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block)
     {
         std::mem::forget(monitor);
-        eprintln!("[cundu] global mouse monitor installed");
+        log::debug!("global mouse monitor installed");
     }
 
     let app_l = app.clone();
@@ -284,7 +269,7 @@ fn install_mouse_monitors(app: &AppHandle<Wry>) {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block)
     } {
         std::mem::forget(monitor);
-        eprintln!("[cundu] local mouse monitor installed");
+        log::debug!("local mouse monitor installed");
     }
 }
 
@@ -299,7 +284,7 @@ fn install_space_observer(app: &AppHandle<Wry>) {
         // 【诊断】空间切换瞬间的面板全量状态（判别：行为位丢失/被隐藏/不在活跃空间/被遮挡）
         let state = app2.state::<Interaction>();
         let p = state.panel.as_panel();
-        diag_log(&format!(
+        log::debug!(
             "space-changed: behavior={:?} visible={} onActiveSpace={} key={} hidesOnDeact={} occlusion={:?} frame={:?} level={}",
             p.collectionBehavior(),
             p.isVisible(),
@@ -309,7 +294,7 @@ fn install_space_observer(app: &AppHandle<Wry>) {
             p.occlusionState(),
             p.frame(),
             p.level(),
-        ));
+        );
         let _ = app2.emit("system:space-changed", ());
     });
     let observer = unsafe {

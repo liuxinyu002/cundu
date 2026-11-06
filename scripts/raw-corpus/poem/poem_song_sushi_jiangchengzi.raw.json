@@ -1,0 +1,45 @@
+{
+ "id": "poem_song_sushi_jiangchengzi",
+ "category": "poem",
+ "era_or_period": "北宋",
+ "author": "蘇軾",
+ "title": "江城子",
+ "subtitle": "乙卯正月二十日夜記夢",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "中長調",
+ "split_style": "none",
+ "source_reference": "《東坡全集》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "十年生死兩茫茫，不思量，自難忘。",
+  "千里孤墳，無處話淒涼。",
+  "縱使相逢應不識，塵滿面，鬢如霜。",
+  "夜來幽夢忽還鄉，小軒窗，正梳妝。",
+  "相顧無言，惟有淚千行。",
+  "料得年年腸斷處，明月夜，短松岡。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "乙卯",
+   "occurrence": 1,
+   "phonetic": "yǐ mǎo",
+   "explanation": "熙宁八年（1075），原配王弗病逝恰满十年。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 5,
+   "term": "短松岡",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "长着矮松的山冈，王弗所葬眉州祖茔之地。"
+  }
+ ],
+ "_stanza_breaks": [
+  2
+ ]
+}

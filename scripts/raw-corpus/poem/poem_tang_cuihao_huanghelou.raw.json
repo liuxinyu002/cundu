@@ -1,0 +1,48 @@
+{
+ "id": "poem_tang_cuihao_huanghelou",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "崔顥",
+ "title": "黃鶴樓",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言律詩",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "昔人已乘白雲去，此地空餘黃鶴樓。",
+  "黃鶴一去不復返，白雲千載空悠悠。",
+  "晴川歷歷漢陽樹，春草萋萋鸚鵡洲。",
+  "日暮鄉關何處是，煙波江上使人愁。"
+ ],
+ "annotations": [
+  {
+   "target": "title",
+   "paragraph_index": null,
+   "term": "黃鶴樓",
+   "occurrence": 1,
+   "phonetic": "huáng hè lóu",
+   "explanation": "武昌黄鹄矶名楼，传仙人乘鹤过此，得名黄鹤。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "昔人",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "指乘鹤而去的仙人，传说中驾鹤的费祎或子安。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 6,
+   "term": "鄉關",
+   "occurrence": 1,
+   "phonetic": "xiāng guān",
+   "explanation": "故乡。日暮烟波，江上望乡而不得归。"
+  }
+ ]
+}

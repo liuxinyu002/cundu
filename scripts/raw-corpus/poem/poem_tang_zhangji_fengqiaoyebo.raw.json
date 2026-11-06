@@ -1,0 +1,38 @@
+{
+ "id": "poem_tang_zhangji_fengqiaoyebo",
+ "category": "poem",
+ "era_or_period": "唐",
+ "author": "張繼",
+ "title": "楓橋夜泊",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "七言絕句",
+ "split_style": "couplet",
+ "source_reference": "《唐詩三百首》繁體底本（chinese-poetry/chinese-poetry）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "月落烏啼霜滿天，江楓漁父對愁眠。",
+  "姑蘇城外寒山寺，夜半鐘聲到客船。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "江楓",
+   "occurrence": 1,
+   "phonetic": "jiāng fēng",
+   "explanation": "江边枫树。渔火对愁眠，愁眠者即诗人自己。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 2,
+   "term": "姑蘇城外寒山寺",
+   "occurrence": 1,
+   "phonetic": null,
+   "explanation": "寒山寺在苏州阊门外枫桥附近，因高僧寒山居此得名。"
+  }
+ ]
+}

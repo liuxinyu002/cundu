@@ -1,0 +1,38 @@
+{
+ "id": "prose_song_sushi_jichengtian",
+ "category": "prose",
+ "era_or_period": "北宋",
+ "author": "蘇軾",
+ "title": "記承天寺夜遊",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "山水小品",
+ "split_style": "none",
+ "source_reference": "《東坡志林》卷一（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "元豐六年十月十二日夜，解衣欲睡，月色入戶，欣然起行。念無與為樂者，遂至承天寺尋張懷民。懷民亦未寢，相與步於中庭。",
+  "庭下如積水空明，水中藻荇交橫，蓋竹柏影也。何夜無月？何處無竹柏？但少閑人如吾兩人者耳。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "藻荇",
+   "occurrence": 1,
+   "phonetic": "zǎo xìng",
+   "explanation": "两种水草，喻月下纵横摇曳的竹柏影子。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 1,
+   "term": "閑人",
+   "occurrence": 1,
+   "phonetic": "xián rén",
+   "explanation": "清闲之人。贬谪无事的自嘲，亦是有闲情者的自许。"
+  }
+ ]
+}

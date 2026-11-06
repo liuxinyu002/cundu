@@ -1,0 +1,31 @@
+{
+ "id": "prose_qing_zhangchao_xuelei",
+ "category": "prose",
+ "era_or_period": "清",
+ "author": "張潮",
+ "title": "至文皆血淚",
+ "subtitle": null,
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "清言",
+ "split_style": "none",
+ "source_reference": "《幽夢影》（維基文庫）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "古今至文，皆血淚所成。",
+  "吳晴巖曰：「山老《淸淚痕》一書，細看皆是血淚。」",
+  "江含徵曰：「古今惡文，亦純是血。」"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 0,
+   "term": "至文",
+   "occurrence": 1,
+   "phonetic": "zhì wén",
+   "explanation": "最好的文章。至，极、顶点义。"
+  }
+ ]
+}

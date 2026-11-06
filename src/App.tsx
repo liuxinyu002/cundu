@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { debug } from "@tauri-apps/plugin-log";
+import { useLibrary } from "./stores/useLibrary";
 import {
   initRegionEvents,
   useReaderMachine,
@@ -26,6 +27,11 @@ export default function App() {
     return () => {
       disposed = true;
     };
+  }, []);
+
+  // 每日队列加载（Phase 2：数据全部经 IPC，无本地 seed）
+  useEffect(() => {
+    useLibrary.getState().loadQueue();
   }, []);
 
   useEffect(() => {
@@ -71,16 +77,26 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { phase, collapse } = useReaderMachine.getState();
+      const { phase, collapse, queueNext, queuePrev } = useReaderMachine.getState();
       if (e.key === "Escape") {
         // Phase 1：EXPANDED/GRACE_EXIT 下立即收起（钉住/聚焦 P4/P5 接入）
         if (phase === "EXPANDED" || phase === "GRACE_EXIT") collapse();
-        invoke("dev_log", { msg: `[key-capture] Escape phase:${phase}` });
+        debug(`[key-capture] Escape phase:${phase}`);
         return;
       }
-      // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入真实语义；经 IPC 写终端诊断
-      if (["p", "s", "f", "j", "k"].includes(e.key.toLowerCase())) {
-        invoke("dev_log", { msg: `[key-capture] ${e.key} phase:${phase}` });
+      // 队列切换：←/→ 与 vim 键（手势切篇 P4）
+      const key = e.key.toLowerCase();
+      if (phase === "EXPANDED" && (e.key === "ArrowRight" || key === "j")) {
+        queueNext();
+        return;
+      }
+      if (phase === "EXPANDED" && (e.key === "ArrowLeft" || key === "k")) {
+        queuePrev();
+        return;
+      }
+      // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入 P/S/F 真实语义
+      if (["p", "s", "f"].includes(key)) {
+        debug(`[key-capture] ${e.key} phase:${phase}`);
       }
     };
     window.addEventListener("keydown", onKey);

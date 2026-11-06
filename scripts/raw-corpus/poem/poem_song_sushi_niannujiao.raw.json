@@ -1,0 +1,55 @@
+{
+ "id": "poem_song_sushi_niannujiao",
+ "category": "poem",
+ "era_or_period": "北宋",
+ "author": "蘇軾",
+ "title": "念奴嬌",
+ "subtitle": "赤壁懷古",
+ "translator": null,
+ "script": "traditional",
+ "genre_note": "中長調",
+ "split_style": "none",
+ "source_reference": "《御定詞譜》卷二十八（維基文庫 四庫全書本）",
+ "rights_status": "public_domain",
+ "preface": null,
+ "postscript": null,
+ "raw_paragraphs": [
+  "大江東去，浪淘盡、千古風流人物。",
+  "故壘西邊，人道是、三國周郎赤壁。",
+  "亂石穿空，驚濤拍岸，卷起千堆雪。",
+  "江山如畫，一時多少豪傑。",
+  "遙想公瑾當年，小喬初嫁了，雄姿英發。",
+  "羽扇綸巾，談笑處、檣櫓灰飛煙滅。",
+  "故國神遊，多情應笑我，早生華髮。",
+  "人間如夢，一尊還酹江月。"
+ ],
+ "annotations": [
+  {
+   "target": "body",
+   "paragraph_index": 4,
+   "term": "公瑾",
+   "occurrence": 1,
+   "phonetic": "gōng jǐn",
+   "explanation": "周瑜字公瑾，建安三年娶江东美女小乔。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 5,
+   "term": "檣櫓",
+   "occurrence": 1,
+   "phonetic": "qiáng lǔ",
+   "explanation": "桅杆与船桨，代指曹军水师战船。"
+  },
+  {
+   "target": "body",
+   "paragraph_index": 7,
+   "term": "酹",
+   "occurrence": 1,
+   "phonetic": "lèi",
+   "explanation": "把酒洒在地上表示祭奠，敬江月亦敬千古。"
+  }
+ ],
+ "_stanza_breaks": [
+  3
+ ]
+}
