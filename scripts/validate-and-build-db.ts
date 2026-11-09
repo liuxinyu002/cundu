@@ -158,7 +158,7 @@ function processPiece(raw: RawPiece): WorkCorpus {
     rights_status: raw.rights_status,
   };
 
-  // 工序 6 门禁：总字数 > 2500 阻断
+  // 工序 6 门禁：总字数 > 3500 阻断
   const computed = computeAll({ ...work, postscript } as WorkCorpus);
   if (computed.char_count > MAX_CHAR_COUNT) {
     fail(`[${raw.id}] 总字数 ${computed.char_count} > ${MAX_CHAR_COUNT}（策展需精简或改选段）`);

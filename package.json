@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "build:db": "tsx scripts/validate-and-build-db.ts",
+    "seed:queue": "tsx scripts/seed-queue.ts",
     "test": "vitest run"
   },
   "dependencies": {

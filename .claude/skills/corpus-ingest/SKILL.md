@@ -1,6 +1,6 @@
 ---
 name: corpus-ingest
-description: 收录新文章进入寸读语料库。用户提供 URL、篇名或完整文本之一，其余工作全部由 agent 按 skill 完成溯源取证、版权把关、策展定档、生成 raw.json、跑 ETL、汇总人工复核项。Triggers: '收录', '新增文章', '加一篇', '入库', '把《X》加进去', '语料扩容', 'add to corpus'.
+description: 收录新文章进入寸读语料库。用户提供 URL、篇名或完整文本之一，其余工作全部由 agent 按 skill 完成溯源取证、版权把关、策展定档、生成 raw.json、跑 ETL、汇总人工复核项。Triggers '收录', '新增文章', '加一篇', '入库', '把《X》加进去', '语料扩容', 'add to corpus'.
 allowed-tools:
   - Read
   - Write
@@ -13,7 +13,7 @@ allowed-tools:
 # 寸读语料收录（corpus-ingest）
 
 用户只给 **URL / 篇名 / 完整文本** 之一，可能连体裁都不指明。本 skill 指导 agent
-完成剩余全部工作，产出可直接通过 `pnpm etl` 的 raw.json。
+完成剩余全部工作，产出可直接通过 `pnpm build:db` 的 raw.json。
 
 **先读再动手**（权威依据，本文件不重复其内容）：
 - `docs/data.md` —— 字段契约、版权红线、ETL 工序语义
@@ -28,7 +28,7 @@ allowed-tools:
 3. **世界短篇译文** = 寸读编辑部自译：`rights_status: "original"`、`translator: "寸读编辑部"`
    `script: "simplified"`。
 4. **source_reference 必须注明底本版本**（如「《漱玉詞》（維基文庫 漱玉詞本）」）。
-5. **总字数（含标点，preface+正文+postscript）≤ 2500**：超限先停下来问用户「选段还是放弃」。
+5. **总字数（含标点，preface+正文+postscript）≤ 3500**：超限先停下来问用户「选段还是放弃」。
 
 ## 1. 输入分流
 
@@ -77,11 +77,25 @@ allowed-tools:
 
 1. 写入 `scripts/raw-corpus/{category}/{id}.raw.json`（严格按 raw 文件格式，
    见 README §raw 文件格式；不携带 `_computed`）。
-2. `pnpm etl`。**任何阻断信息都会指明篇目与原因**（>2500 字、残卷□、Zod 校验失败），
+2. `pnpm build:db`。**任何阻断信息都会指明篇目与原因**（>3500 字、残卷□、Zod 校验失败），
    按提示修 raw 后重跑；不要改 ETL 代码来迁就数据。
 3. 全绿后打开 `scripts/review-list-<date>.md`，摘出本次新增的待人审项。
 
-## 5. 汇报与提交
+## 5. 预览新增效果（三步舞）
+
+每日队列是快照表：works 变更会在启动时触发迁移并**清空重洗** daily_queue，
+新增作品入池但**不保证当日出现**。要在今日推荐中看到新作品：
+
+1. 启动一次 app（`pnpm tauri dev`），日志出现「works 底本变更…」即迁移完成，退出；
+2. `pnpm seed:queue -- --work {id}` —— 把今日队列中**同体裁最靠前的槽位**换成新作品
+   （不动主推位体裁轮转 poem→prose→story；若新篇体裁恰逢轮值主推日，则直接成为主推荐）；
+3. 再启动 app，今日推荐即见新作品。
+
+- 顺序不能反：先种入再启动会被迁移冲掉；下次语料再变更时当日队列再次重洗，属预期行为。
+- 脚本只写用户侧 `daily_queue`（`~/Library/Application Support/com.cundu.app/corner_read.db`），
+  不碰 works；`--slot 0..4 / --date / --db` 选项见 `scripts/seed-queue.ts` 头注。
+
+## 6. 汇报与提交
 
 向用户汇报（模板）：
 
@@ -99,10 +113,10 @@ allowed-tools:
 `git add scripts/raw-corpus scripts/review-list-*.md src-tauri/resources/corner_read.db`
 提交（DB 与复核清单随数据一起入库）。
 
-## 6. 必须停下来问用户的情形
+## 7. 必须停下来问用户的情形
 
 - 底本不可溯源 / 版权存疑（逝世年查不到、出版物流）
-- 总字数 > 2500：选段（选哪段给出建议）还是放弃
+- 总字数 > 3500：选段（选哪段给出建议）还是放弃
 - 体裁归属两可（如赋、骈文介于 poem/prose 的边界作品）
 - 异文与通行本差异大、底本版本需要拍板
 - 重译涉及原文仍存版权（如 20 世纪后半作者）

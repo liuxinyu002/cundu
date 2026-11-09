@@ -171,6 +171,12 @@ fn works_changed(user: &Connection) -> Result<bool, String> {
 /// 升级迁移：重建静态表、清空队列快照、保留 user_work_state，
 /// saved_content_hash 不匹配（或作品已移除）的行安全重置滚动偏移
 fn migrate(user: &Connection) -> Result<(), String> {
+    // bundled SQLite 默认 foreign_keys=ON：RENAME 会把子表外键引用改写到 works_old，
+    // 随后 DROP works_old 触发子表外键检查而失败。按官方 ALTER TABLE 12 步法：
+    // 重建期间关闭外键、用 legacy_alter_table 阻止 RENAME 改写子表引用
+    // （两 pragma 在事务内是 no-op，须置于 BEGIN 之前）。
+    user.execute_batch("PRAGMA foreign_keys=OFF; PRAGMA legacy_alter_table=ON;")
+        .map_err(|e| e.to_string())?;
     user.execute_batch("BEGIN;").map_err(|e| e.to_string())?;
     let r = (|| -> Result<(), String> {
         user.execute_batch("ALTER TABLE works RENAME TO works_old;")
@@ -197,15 +203,25 @@ fn migrate(user: &Connection) -> Result<(), String> {
             [],
         )
         .map_err(|e| e.to_string())?;
+        // 重建后外键完整性自检（FK 已关，检查不受影响；有孤儿引用则回滚整个迁移）
+        let bad: i64 = user
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if bad > 0 {
+            return Err(format!("迁移后外键完整性校验失败（{bad} 处孤儿引用）"));
+        }
         Ok(())
     })();
-    match r {
+    let result = match r {
         Ok(()) => user.execute_batch("COMMIT;").map_err(|e| e.to_string()),
         Err(e) => {
             let _ = user.execute_batch("ROLLBACK;");
             Err(e)
         }
-    }
+    };
+    // 无论成败恢复编译期默认（bundled：foreign_keys=ON）
+    let _ = user.execute_batch("PRAGMA foreign_keys=ON; PRAGMA legacy_alter_table=OFF;");
+    result
 }
 
 pub fn init(app: &AppHandle<Wry>) -> Result<(), String> {

@@ -158,7 +158,7 @@ export function normalizeTitleFields(raw: Record<string, unknown>): {
 
 /* ---------------- 工序 6：字数门禁与排印规整 ---------------- */
 
-export const MAX_CHAR_COUNT = 2500;
+export const MAX_CHAR_COUNT = 3500;
 
 /** 直引号/「」/『』 → 弯引号（嵌套深度自动分层：外层“”内层‘’） */
 export function normalizeQuotes(text: string): string {
