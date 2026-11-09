@@ -28,8 +28,8 @@ export interface Rect {
 export const CHARGE_MS = 180;
 export const GRACE_MS = 250;
 
-/** 包络与热区常量（窗口相对，CSS px） */
-export const ENVELOPE = { width: 420, height: 480 };
+/** 包络与热区常量（窗口相对，CSS px）；2026-11-09 排印调参 420→440（与 panel.rs/tauri.conf 同步） */
+export const ENVELOPE = { width: 440, height: 480 };
 /** IDLE 态唯一可交互区：右缘 20×44 热区（视觉微点居中） */
 export const HOTZONE: Rect = {
   x: ENVELOPE.width - 20,
@@ -71,7 +71,7 @@ function estimateCardRect(work: Work): Rect {
   const lines = work.paragraphs.length;
   const estH = Math.min(
     440,
-    Math.max(140, lines * 23 + 24 /* meta */ + 32 /* padding */),
+    Math.max(140, lines * 26 + 24 /* meta */ + 32 /* padding */),
   );
   const cardW = work._computed.target_width_px;
   const card: Rect = {

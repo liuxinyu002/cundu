@@ -79,7 +79,7 @@ export type Annotation = z.infer<typeof AnnotationSchema>;
 export const ComputedSchema = z.object({
   char_count: z.number().int().positive(),
   layout_tier: z.enum(["S", "M", "L"]),
-  target_width_px: z.union([z.literal(240), z.literal(340), z.literal(380)]),
+  target_width_px: z.union([z.literal(310), z.literal(376), z.literal(400)]),
   content_hash: z.string().regex(/^[0-9a-f]{8}$/),
 });
 

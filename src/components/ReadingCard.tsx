@@ -31,14 +31,14 @@ import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
 import type { LayoutTier, Work } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 
-/** DESIGN §3.1 三档排印参数（宽度以 _computed.target_width_px 为准） */
+/** DESIGN §3.1 三档排印参数（2026-11-09 调参：字号统一 16，宽度来自 _computed.target_width_px 310/376/400） */
 const TIER_SPEC: Record<
   LayoutTier,
   { fontSize: number; lineHeight: number; padY: number; padX: number; scroll: boolean }
 > = {
-  S: { fontSize: 15, lineHeight: 1.65, padY: 14, padX: 20, scroll: false },
-  M: { fontSize: 14.5, lineHeight: 1.58, padY: 16, padX: 22, scroll: true },
-  L: { fontSize: 14, lineHeight: 1.55, padY: 18, padX: 24, scroll: true },
+  S: { fontSize: 16, lineHeight: 1.65, padY: 14, padX: 20, scroll: false },
+  M: { fontSize: 16, lineHeight: 1.58, padY: 16, padX: 22, scroll: true },
+  L: { fontSize: 16, lineHeight: 1.55, padY: 18, padX: 24, scroll: true },
 };
 
 /** Tier M/L 卡片高度上限（宿主包络 480px 减去安全余量，DESIGN §1.2） */
@@ -170,7 +170,7 @@ function EndCard() {
         padding: "20px 24px",
         color: "var(--cr-ink-muted)",
         fontFamily: "var(--cr-font-reading)",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.7,
         textAlign: "center",
       }}
@@ -279,7 +279,7 @@ const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work }>(function Meta
           style={{
             fontFamily: "var(--cr-font-reading)",
             fontWeight: 600,
-            fontSize: 15,
+            fontSize: 16,
             color: "var(--cr-ink-primary)",
           }}
         >
@@ -344,11 +344,10 @@ function BodyArea({
 }) {
   const stanzaBreaks = new Set(work.stanza_breaks ?? []);
 
-  // 联句同行（A-min）：仅 M 档五言/七言等长偶数段，守卫见 lib/typography.ts；
-  // 段落 span 原样保留，注疏锚定零影响，只是两句并排一行。
+  // 联句同行：五言/七言等长偶数段，全档 fit-guard（S 档随 310px 宽自然解锁），
+  // 守卫见 lib/typography.ts；段落 span 原样保留，注疏锚定零影响，只是两句并排一行。
   const pairedRows = computePairedRows({
     category: work.category,
-    tier: work._computed.layout_tier,
     paragraphs: work.paragraphs,
     stanzaBreaks: work.stanza_breaks ?? [],
     fontPx: spec.fontSize,

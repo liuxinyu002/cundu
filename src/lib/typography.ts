@@ -6,30 +6,28 @@
  *    动机是 S 档七言联（16 全角字 = 240px）超出净宽 200px 会句尾单字折行。
  *    拆分解决了折行，但 M 档七律每行仅 ~120px / 可用 ~290px，填充率 39%。
  *  - 本函数在渲染层把「两句同行也不折行」的等长偶数段五言/七言诗配对成
- *    联句行（出句＋对句），仅 M 档生效；数据层与注疏锚定（paragraph_index）
- *    保持一句一段不动。
+ *    联句行（出句＋对句），全档位适用（2026-11-09 调参后 S 310/可用 264
+ *    能容纳七绝联句 256px，S 档随宽度自然解锁）；数据层与注疏锚定
+ *    （paragraph_index）保持一句一段不动。
  *  - 守卫（任一不满足即返回 null，维持一句一行）：
  *      ① category === "poem"
- *      ② 仅 M 档（A-min）
- *      ③ 段数为偶数且 ≥ 2
- *      ④ 各段等长，且含标点长度 ∈ {6, 8}（五言/七言）
- *      ⑤ 联句行宽（段数×2×字号，全角字宽=字号）≤ 可用宽 − 4px 安全余量
- *      ⑥ stanza_breaks 不落在偶数索引（那会切在一联内部，星标无处安放）
+ *      ② 段数为偶数且 ≥ 2
+ *      ③ 各段等长，且含标点长度 ∈ {6, 8}（五言/七言）
+ *      ④ 联句行宽（段数×2×字号，全角字宽=字号）≤ 可用宽 − 4px 安全余量
+ *      ⑤ stanza_breaks 不落在偶数索引（那会切在一联内部，星标无处安放）
  */
 
 export type PairRow = [number, number];
 
 export function computePairedRows(opts: {
   category: string;
-  tier: "S" | "M" | "L";
   paragraphs: string[];
   stanzaBreaks: number[];
   fontPx: number;
   usableW: number;
 }): PairRow[] | null {
-  const { category, tier, paragraphs, stanzaBreaks, fontPx, usableW } = opts;
+  const { category, paragraphs, stanzaBreaks, fontPx, usableW } = opts;
   if (category !== "poem") return null;
-  if (tier !== "M") return null; // A-min：S/L 维持一句一行
   const n = paragraphs.length;
   if (n < 2 || n % 2 !== 0) return null;
   const len = paragraphs[0].length;

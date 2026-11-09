@@ -201,6 +201,8 @@
 
 ## Phase 3 — 三档排印自适应与 `@looseleaf` 墨迹体系 ◐ 代码完成（2026-11-09，人工验证进行中）
 
+> 排印调参（2026-11-09，操作者决议）：字号 15/14.5/14 → **16/16/16**；宽度 240/340/380 → **310/376/400**（包络 420→440）；联句守卫 A-min → 全档 fit-guard（S 档随宽度解锁，七绝联句 256px ≤ 净宽 260px）；诗类离散行全库零折行。
+
 *目标：三档容器按预计算档位自适应呈现；v1.3 Schema 全字段渲染（preface/分阕/尾评/注疏）；手绘墨框视觉体系落地，展开/滚动期间零 Reflow、零随机抖动。*
 *依赖：Phase 2（需真实差异语料验证三档）*
 *工作量：2–3 会话*
@@ -223,7 +225,7 @@
 - [x] SVG `<svg aria-hidden="true">` + `pointer-events: none` 绝对定位于真实 DOM 下方（引擎 InkSvg 自带；宿主元素需 `isolate` 建立层叠上下文，否则 z-index:-1 落到背景之下）
 
 #### 排版
-- [x] 三档容器组件化：按 `works.layout_tier` 映射宽/字号/行高/内边距/高度策略（`TIER_SPEC`，DESIGN §3.1 全量参数）
+- [x] 三档容器组件化：按 `works.layout_tier` 映射宽/字号/行高/内边距/高度策略（`TIER_SPEC`，DESIGN §3.1 全量参数；2026-11-09 调参：16/16/16 字号 + 310/376/400 宽度，包络 440，诗类零折行）
 - [x] Kevin Sans 自托管：字体文件入 `src/assets/fonts/`（含 LICENSE.md 授权说明，仓库 MIT 经 GitHub API 核验），`styles/fonts.css` 三族 @font-face（Hand/Script/Type 同源异度量），`--cr-font-hand` 生效
 - [x] Auto-Hug：Tier S 高度 = 内容自然高度；Tier M 优先单屏、超限滚动；Tier L `min(440, 可用视口高)`
 - [x] 展开动画前预计算并锁定行宽：220ms 动画期间宽度固定（clip-path reveal 无逐帧 Reflow）；切篇实测 metaH/bodyNat 在 layout effect paint 前完成并锁定壳高
@@ -231,7 +233,7 @@
 - [x] `stanza_breaks`：命中段落下方 14px 留白 + 朱砂微星标
 - [x] postscript：`--cr-bg-paper-hover` 暖纸底块
 - [x] 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线（title 目标注疏锚定按 DATA 口径分发到标题/副标 span）；长文滚动时元信息静态置顶（位于滚动区外，视觉等效 sticky 且零粘性副作用）
-- [x] 诗类正文居中 + 联句同行（A-min 决议，2026-11-09）：M 档五言/七言等长偶数段渲染层配对，fit-guard 与分阕守卫见 `lib/typography.ts`（S 档七绝 240px>净宽仍不配对——工序 1 原始场景不变；数据层/注疏锚定零影响）
+- [x] 诗类正文居中 + 联句同行（2026-11-09 调参后全档 fit-guard，S 档七绝联句随 310px 宽解锁）：fit-guard 与分阕守卫见 `lib/typography.ts`（数据层/注疏锚定零影响）
 - [x] 切篇高度自适应过渡 200ms `cubic-bezier(0.25,1,0.5,1)`（Motion height 动画；首挂载不动画；高度动画期间墨框同 seed 确定性重绘，无随机抖动）
 
 #### 注疏

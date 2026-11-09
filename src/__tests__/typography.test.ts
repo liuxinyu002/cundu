@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { computePairedRows } from "../lib/typography";
 
-/* 联句同行守卫（A-min 决议：仅 M 档五言/七言等长偶数段） */
+/* 联句同行守卫（2026-11-09 排印调参后全档 fit-guard：S 310/可用 264，M 376/可用 326） */
 
-const M = { tier: "M" as const, fontPx: 14.5, usableW: 340 - 22 * 2 - 6 };
-const S = { tier: "S" as const, fontPx: 15, usableW: 240 - 20 * 2 - 6 };
+const M = { fontPx: 16, usableW: 376 - 22 * 2 - 6 };
+const S = { fontPx: 16, usableW: 310 - 20 * 2 - 6 };
 
 const denggao = [
   "风急天高猿啸哀，",
@@ -27,19 +27,25 @@ describe("computePairedRows", () => {
     ]);
   });
 
-  it("M 档五律：联句行 174px ≤ 292px，配对", () => {
-    const wulu = Array.from({ length: 8 }, (_, i) => (i % 2 === 0 ? "空山新雨后，" : "天气晚来秋。"));
-    expect(computePairedRows({ ...M, category: "poem", paragraphs: wulu, stanzaBreaks: [] })).toHaveLength(4);
-  });
-
-  it("A-min：S 档五言绝句不配对（维持一句一行）", () => {
-    const wujue = ["千山鸟飞绝，", "万径人踪灭。", "孤舟蓑笠翁，", "独钓寒江雪。"];
-    expect(computePairedRows({ ...S, category: "poem", paragraphs: wujue, stanzaBreaks: [] })).toBeNull();
-  });
-
-  it("守卫：S 档七绝联句行 240px 超净宽——即使放开档位限制也不配对", () => {
+  it("S 档七绝：联句行 256px ≤ 260px，配对（310px 宽解锁）", () => {
     const qijue = ["独怜幽草涧边生，", "上有黄鹂深树鸣。", "春潮带雨晚来急，", "野渡无人舟自横。"];
-    expect(computePairedRows({ ...S, category: "poem", tier: "M", paragraphs: qijue, stanzaBreaks: [] })).toBeNull();
+    expect(computePairedRows({ ...S, category: "poem", paragraphs: qijue, stanzaBreaks: [] })).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+  });
+
+  it("S 档五绝：联句行 192px，配对", () => {
+    const wujue = ["千山鸟飞绝，", "万径人踪灭。", "孤舟蓑笠翁，", "独钓寒江雪。"];
+    expect(computePairedRows({ ...S, category: "poem", paragraphs: wujue, stanzaBreaks: [] })).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+  });
+
+  it("守卫：旧 S 档几何（净宽 194px）下七绝联句 240px 放不下——不配对", () => {
+    const qijue = ["独怜幽草涧边生，", "上有黄鹂深树鸣。", "春潮带雨晚来急，", "野渡无人舟自横。"];
+    expect(computePairedRows({ fontPx: 15, usableW: 194, category: "poem", paragraphs: qijue, stanzaBreaks: [] })).toBeNull();
   });
 
   it("守卫：段数奇数不配对", () => {
@@ -63,11 +69,5 @@ describe("computePairedRows", () => {
 
   it("守卫：分阕星标落在奇数索引（联尾）允许配对", () => {
     expect(computePairedRows({ ...M, category: "poem", paragraphs: denggao, stanzaBreaks: [3] })).toHaveLength(4);
-  });
-
-  it("守卫：L 档不配对（A-min）", () => {
-    expect(
-      computePairedRows({ ...M, tier: "L", fontPx: 14, usableW: 380 - 24 * 2 - 6, category: "poem", paragraphs: denggao, stanzaBreaks: [] }),
-    ).toBeNull();
   });
 });

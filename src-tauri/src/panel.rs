@@ -29,8 +29,8 @@ use tauri_nspanel::objc2_foundation::NSNotificationName;
 // ...}、objc2_app_kit::NSEvent 与 objc2_foundation::{NSNotification, NSPoint, ...}，
 // 上述路径无需（也不可）重复导入。
 
-/// 包络尺寸（CSS px / 逻辑坐标）
-pub const ENVELOPE_W: f64 = 420.0;
+/// 包络尺寸（CSS px / 逻辑坐标）；2026-11-09 排印调参 420→440（L 档卡宽 400 + 缓冲带）
+pub const ENVELOPE_W: f64 = 440.0;
 pub const ENVELOPE_H: f64 = 480.0;
 
 /// IDLE 态唯一可交互热区：右缘 20×44（与前端 stores/useReaderMachine.HOTZONE 一致）

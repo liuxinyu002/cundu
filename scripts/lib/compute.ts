@@ -5,7 +5,10 @@
 import { createHash } from "node:crypto";
 import type { WorkCorpus } from "./schema";
 
-export const TIER_WIDTH = { S: 240, M: 340, L: 380 } as const;
+/** 排印调参（2026-11-09 决议：字号 16/16/16，宽度同步加大保证诗类零折行）：
+ *  S 310（可用 264 ≥ 七绝联句 256）；M 376（可用 326 ≥ 水调歌头 20 字行 320）；
+ *  L 400（散文流排无行宽约束，窗口包络 440 容纳） */
+export const TIER_WIDTH = { S: 310, M: 376, L: 400 } as const;
 export type LayoutTier = keyof typeof TIER_WIDTH;
 
 /** 非空白字符数（含标点），统计范围：preface + paragraphs + postscript */
