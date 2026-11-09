@@ -59,3 +59,61 @@
   --ring: var(--cr-accent-cinnabar);
   --radius: 10px;
 }
+
+/* =====================================================================
+ * @looseleaf 覆写守护（ROADMAP P3「--ll-* 覆写守护」，勿删）
+ *
+ * 单组件安装（shadcn add @looseleaf/*）会向 index.css 尾部追加 Looseleaf
+ * 主题块，覆写非色彩 --ll-* 与语义映射（--background→ll-desk 绿桌面、
+ * body 不透明背景等）。本节用更高特异性压回 DESIGN §5 调校值：
+ *   - `:root:root`（0,2,0）> 主题 `:root`（0,1,0）
+ *   - `html:root body`（0,1,2）> 主题 `body`（0,1,1 → body）
+ *   - `:root:root [data-ll-scope]`（0,3,0）> 主题 `[data-ll-scope]`（0,1,0）
+ * 刻意【不】提升 `[data-density="calm"]` 的特异性，保留主题的 Calm 降级。
+ * 守护快照单测：src/__tests__/ink-guard.test.ts（防安装回退）。
+ * ===================================================================== */
+
+/* 墨色画笔调色（redfelt/red 系笔 → 朱砂；ink 系 → 主墨） */
+:root:root,
+:root:root [data-ll-scope] {
+  --ll-ink: var(--cr-ink-primary);
+  --ll-ink-soft: var(--cr-ink-secondary);
+  --ll-ink-muted: var(--cr-ink-muted);
+  --ll-pencil: var(--cr-ink-secondary);
+  --ll-pencil-text: var(--cr-ink-secondary);
+  --ll-red: var(--cr-accent-cinnabar);
+
+  /* 笔迹基线映射（DESIGN §5 调校值 → 引擎 knobs，换算见 tokens §6 注释） */
+  --ll-stroke-fine: 1.56; /* 笔宽 1.25px × 笔压 1.25 → 主墨线 1.56px / 副笔触 1.06px（引挚 width=1.56/1.7） */
+  --ll-wobble: 2; /* 曲率 1.6px = 基础 wob.amp 0.8 × 2 */
+
+  /* 语义映射回 §7（主题块覆写成了绿桌面/黄便签底） */
+  --background: var(--cr-bg-paper);
+  --foreground: var(--cr-ink-primary);
+  --card: var(--cr-bg-paper);
+  --card-foreground: var(--cr-ink-primary);
+  --popover: #231f20;
+  --popover-foreground: #faf9f6;
+  --primary: var(--cr-ink-primary);
+  --primary-foreground: var(--cr-bg-paper);
+  --secondary: var(--cr-bg-paper-hover);
+  --secondary-foreground: var(--cr-ink-secondary);
+  --muted: var(--cr-bg-paper-hover);
+  --muted-foreground: var(--cr-ink-muted);
+  --accent: var(--cr-accent-cinnabar-soft);
+  --accent-foreground: var(--cr-accent-cinnabar);
+  --border: rgba(35, 31, 32, 0.12);
+  --ring: var(--cr-accent-cinnabar);
+  --radius: 10px;
+}
+
+/* Calm 模式（DESIGN §6.1 原则 3）：曲率收敛 0.5；副笔触隐藏由 recipe ctx.calm 分支处理 */
+:root:root [data-density="calm"] {
+  --ll-jitter-amp: 0.5;
+}
+
+/* 透明 NSPanel 宿主：主题 body 规则会抹掉透明底，这里压回 */
+html:root body {
+  background: transparent;
+  font-family: var(--cr-font-hand);
+}

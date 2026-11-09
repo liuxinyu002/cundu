@@ -1,19 +1,51 @@
 /*
- * ReadingCard — Phase 2：数据经 IPC 接入，宽度按 _computed.target_width_px 三档自适应；
- * Tier L 长文以 maxHeight + 内部滚动兜底（正式 3px 隐形滚动条与三档排印在 Phase 3）。
+ * ReadingCard — Phase 3：三档排印自适应 + @looseleaf 墨迹体系。
  *
- * 架构（2026-11-06 定稿）：卡片壳在一次展开会话内持久存在（AnimatePresence 的
- * child 是常量 key，不随 work.id 变化）。切篇 = 内容换页（key 化内容块淡入 140ms），
- * 壳不退出不重挂。揭示动画（clip-path）只在展开时播、坍缩动画（scaleX）只在收起时播
- * ——此前按 work.id 换 key，每次切篇都触发退场+重新揭示（视觉上「浮窗被关闭」），
- * 且退场卡的共享 ref/实测矩形竞态需要多重防御；单一持久壳从结构上消除这些路径。
- * 区域实测：壳私有 ref，useLayoutEffect（依赖 work.id/isEnd）+ 动画完成回调自测自推。
+ * 架构（2026-11-06 定稿，P3 继承）：卡片壳在一次展开会话内持久存在（AnimatePresence
+ * 的 child 是常量 key，不随 work.id 变化）。切篇 = 内容换页（key 化内容块淡入 140ms），
+ * 壳不退出不重挂；切篇时内容高度以 200ms cubic-bezier(0.25,1,0.5,1) 过渡到新篇自然
+ * 高度（ROADMAP P3「切篇高度自适应过渡」）。揭示动画（clip-path）只在展开时播、
+ * 坍缩动画（scaleX）只在收起时播。
+ *
+ * 三档容器（DESIGN §3.1）：
+ *   S 240px / 15px·1.65 / 14·20 — Auto-Hug 完全包裹，一句一行
+ *   M 340px / 14.5px·1.58 / 16·22 — 优先单屏，超限内部滚动
+ *   L 380px / 14px·1.55 / 18·24 — 高 ≤ min(440, 视口)，全文连续滚动不拆页
+ *
+ * 零 Reflow 与墨迹确定性（DESIGN §6.1 原则 2）：
+ *   - 展开动画为 clip-path reveal，宽度在挂载瞬间即由 layout_tier 固定（预锁定
+ *     行宽），220ms 动画期间无逐帧文本 Reflow、无 SVG 重生成；
+ *   - 墨框 seed 固定 42（--ll-seed-default，DESIGN §5），档位/高度变化时引擎以
+ *     同 seed 重入、仅按新 box 重映射，无重新随机；
+ *   - 滚动条为 Radix overlay（absolute 定位，零布局宽度），滚动不触发布局折行。
  */
-import { useLayoutEffect, useRef } from "react";
+import * as React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { debug } from "@tauri-apps/plugin-log";
 import { AnimatePresence, motion, usePresence } from "motion/react";
+import { useInk, useMergedRef } from "@/lib/ink/react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { cardFrameRecipe, metaDividerRecipe, stanzaStarRecipe } from "@/lib/ink/recipes/cundu-ink";
 import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
-import type { Work } from "../types/work";
+import type { LayoutTier, Work } from "../types/work";
+import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
+
+/** DESIGN §3.1 三档排印参数（宽度以 _computed.target_width_px 为准） */
+const TIER_SPEC: Record<
+  LayoutTier,
+  { fontSize: number; lineHeight: number; padY: number; padX: number; scroll: boolean }
+> = {
+  S: { fontSize: 15, lineHeight: 1.65, padY: 14, padX: 20, scroll: false },
+  M: { fontSize: 14.5, lineHeight: 1.58, padY: 16, padX: 22, scroll: true },
+  L: { fontSize: 14, lineHeight: 1.55, padY: 18, padX: 24, scroll: true },
+};
+
+/** Tier M/L 卡片高度上限（宿主包络 480px 减去安全余量，DESIGN §1.2） */
+const CARD_MAX_H = 440;
+
+/** 滚动进度（P3 仅内存按作品 ID 暂存；P4 经 save_scroll_progress 持久化） */
+const scrollMemory = new Map<string, number>();
 
 export function ReadingCard() {
   const phase = useReaderMachine((s) => s.phase);
@@ -31,8 +63,8 @@ export function ReadingCard() {
         right: BUFFER_PX,
         top: "50%",
         transform: "translateY(-50%)",
-        // 不设 pointerEvents:none：滚轮滚动长文需要 DOM 接收事件（P1 的纯展示
-        // 遗留已不适用）；悬停/点击成键走窗口层与 Rust 全局监听，不受影响
+        // 不设 pointerEvents:none：滚轮滚动长文需要 DOM 接收事件；
+        // 悬停/点击成键走窗口层与 Rust 全局监听，不受影响
       }}
     >
       <AnimatePresence>
@@ -42,11 +74,21 @@ export function ReadingCard() {
   );
 }
 
-/** 每日队列卡片：展开期间持久的壳，切篇只换内容 */
+/** 每日队列卡片：展开期间持久的壳（双轨墨框），切篇只换内容并过渡高度 */
 function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) {
   const [isPresent] = usePresence();
   const ref = useRef<HTMLDivElement>(null);
   const refreshCardRect = useReaderMachine((s) => s.refreshCardRect);
+
+  // 切篇高度过渡目标（px；null = 自然高度，仅首挂载前）
+  const [contentH, setContentH] = useState<number | null>(null);
+  const frame = useInk({
+    recipe: cardFrameRecipe,
+    params: { pinned: false }, // 钉住态副笔触染朱砂：P4 接入
+    seed: 42, // --ll-seed-default（DESIGN §5）
+    pad: 8,
+  });
+  const shellRef = useMergedRef(ref, frame.hostRef);
 
   // 自测自推（仅在场；切换/复活后动画完成时重测覆盖过渡值）
   const measure = () => {
@@ -56,15 +98,14 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
     const r = el.getBoundingClientRect();
     refreshCardRect({ x: r.x, y: r.y, width: r.width, height: r.height });
   };
-  useLayoutEffect(measure, [isPresent, work?.id, isEnd, refreshCardRect]);
 
   const cardW = isEnd ? 240 : (work?._computed.target_width_px ?? 340);
   const contentKey = isEnd ? "__end__" : (work?.id ?? "__none__");
-  const stanzaBreaks = new Set(work?.stanza_breaks ?? []);
 
   return (
     <motion.div
-      ref={ref}
+      ref={shellRef}
+      {...frame.hostProps}
       onAnimationComplete={measure}
       /* opacity:1 必须显式声明 —— 复活（快速移出又移回，退场动画中途
          presence 翻回 true）时 exit 已把 opacity 归零，animate 目标若不含
@@ -87,113 +128,325 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
         background: "var(--cr-bg-paper)",
         borderRadius: "var(--cr-radius-card)",
         boxShadow: "var(--cr-shadow-card)",
-        padding: isEnd ? "20px 24px" : "16px 22px",
-        maxHeight: 440,
-        overflowY: "auto",
+        // 展开动画前宽度即已固定（预锁定行宽）；高度由内容决定
+        maxHeight: isEnd ? undefined : CARD_MAX_H,
+        overflow: "hidden",
       }}
-      className="cr-card-scroll"
+      className="isolate"
     >
-      {/* 内容换页：key 随篇目变化，新内容淡入；壳与揭示动画不受影响 */}
+      {frame.node}
+      {/* 高度过渡壳：切篇时从旧篇高度 200ms 过渡到新篇（首挂载不动画） */}
       <motion.div
-        key={contentKey}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.06, duration: 0.14, ease: "easeOut" }}
-        style={
-          isEnd
-            ? {
-                color: "var(--cr-ink-muted)",
-                fontFamily: "var(--cr-font-reading)",
-                fontSize: 13,
-                lineHeight: 1.7,
-                textAlign: "center",
-              }
-            : undefined
-        }
+        initial={false}
+        animate={{ height: contentH ?? "auto" }}
+        transition={{ height: { duration: 0.2, ease: [0.25, 1, 0.5, 1] } }}
+        style={{ overflow: "hidden" }}
       >
         {isEnd ? (
-          <>
-            <p style={{ margin: 0 }}>今日五篇已毕。</p>
-            <p style={{ margin: "6px 0 0", fontSize: 11.5 }}>
-              按 ← 回看，明日晨间再来。
-            </p>
-          </>
+          <EndCard />
         ) : work ? (
-          <>
-            {/* 紧凑元信息行 */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "baseline",
-                gap: 6,
-                paddingBottom: 10,
-                marginBottom: 10,
-                borderBottom: "1px solid rgba(35, 31, 32, 0.08)",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "var(--cr-font-reading)",
-                  fontWeight: 600,
-                  fontSize: 15,
-                  color: "var(--cr-ink-primary)",
-                }}
-              >
-                {work.title}
-              </span>
-              {work.subtitle && (
-                <span
-                  style={{
-                    fontFamily: "var(--cr-font-meta)",
-                    fontSize: 10.5,
-                    color: "var(--cr-ink-secondary)",
-                  }}
-                >
-                  {work.subtitle}
-                </span>
-              )}
-              <span
-                style={{
-                  fontFamily: "var(--cr-font-meta)",
-                  fontSize: 10.5,
-                  color: "var(--cr-ink-secondary)",
-                  marginLeft: "auto",
-                }}
-              >
-                {work.era_or_period ? `〔${work.era_or_period}〕` : ""}
-                {work.author}
-              </span>
-            </div>
-
-            {/* 正文（一句一行；注疏交互 P3） */}
-            <div
-              style={{
-                fontFamily: "var(--cr-font-reading)",
-                fontSize: 14.5,
-                lineHeight: 1.58,
-                color: "var(--cr-ink-primary)",
-                userSelect: "text",
-                WebkitUserSelect: "text",
-                cursor: "text",
-              }}
-            >
-              {work.paragraphs.map((p, i) => (
-                <p
-                  key={i}
-                  style={{
-                    margin: 0,
-                    marginTop: i > 0 && stanzaBreaks.has(i - 1) ? 14 : undefined,
-                  }}
-                >
-                  {p}
-                </p>
-              ))}
-            </div>
-          </>
+          <WorkBody
+            key={contentKey}
+            work={work}
+            onNaturalHeight={(h) => {
+              setContentH(h);
+              measure();
+            }}
+          />
         ) : null}
       </motion.div>
     </motion.div>
+  );
+}
+
+/** 队尾结束语卡片（`--cr-ink-muted`） */
+function EndCard() {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay: 0.06, duration: 0.14, ease: "easeOut" }}
+      style={{
+        padding: "20px 24px",
+        color: "var(--cr-ink-muted)",
+        fontFamily: "var(--cr-font-reading)",
+        fontSize: 13,
+        lineHeight: 1.7,
+        textAlign: "center",
+      }}
+    >
+      <p style={{ margin: 0 }}>今日五篇已毕。</p>
+      <p style={{ margin: "6px 0 0", fontSize: 11.5 }}>按 ← 回看，明日晨间再来。</p>
+    </motion.div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 作品正文：元信息 + 小序 + 正文（分阕/注疏）+ 尾评；M/L 内部滚动       */
+/* ------------------------------------------------------------------ */
+
+function WorkBody({
+  work,
+  onNaturalHeight,
+}: {
+  work: Work;
+  onNaturalHeight: (h: number) => void;
+}) {
+  const tier = work._computed.layout_tier;
+  const spec = TIER_SPEC[tier];
+
+  const metaRef = useRef<HTMLDivElement>(null);
+  const bodyInnerRef = useRef<HTMLDivElement>(null);
+  const scrollRootRef = useRef<HTMLDivElement>(null);
+
+  // 挂载瞬间（paint 前）实测：元信息高 + 正文自然高 → 上报壳内容目标高度；
+  // 同时恢复该篇滚动进度（P3 内存）
+  useLayoutEffect(() => {
+    const meta = metaRef.current;
+    const body = bodyInnerRef.current;
+    if (!meta || !body) return;
+    const metaH = meta.offsetHeight;
+    const bodyNat = body.scrollHeight;
+    debug(`[card-layout] ${work.id} metaH=${metaH} bodyNat=${bodyNat} tier=${work._computed.layout_tier}`);
+    if (spec.scroll) {
+      const avail = CARD_MAX_H - spec.padY * 2 - metaH;
+      const scrollH = Math.min(bodyNat, avail);
+      onNaturalHeight(metaH + scrollH + spec.padY * 2);
+      if (scrollRootRef.current) {
+        scrollRootRef.current.style.height = `${scrollH}px`;
+        const vp = scrollRootRef.current.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+        if (vp) {
+          // 恢复该篇滚动进度（P4 起持久化；先恢复再挂监听避免保存回写覆盖）
+          vp.scrollTop = scrollMemory.get(work.id) ?? 0;
+          let raf = 0;
+          const onScroll = () => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(() => {
+              scrollMemory.set(work.id, vp.scrollTop);
+            });
+          };
+          vp.addEventListener("scroll", onScroll, { passive: true });
+          return () => {
+            vp.removeEventListener("scroll", onScroll);
+            cancelAnimationFrame(raf);
+          };
+        }
+      }
+    } else {
+      onNaturalHeight(metaH + bodyNat + spec.padY * 2);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [work.id, spec.scroll]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay: 0.06, duration: 0.14, ease: "easeOut" }}
+      style={{
+        padding: `${spec.padY}px ${spec.padX}px`,
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      <MetaBlock ref={metaRef} work={work} />
+      <BodyArea work={work} spec={spec} scrollRootRef={scrollRootRef} bodyInnerRef={bodyInnerRef} />
+    </motion.div>
+  );
+}
+
+/** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；title 注疏锚定 */
+const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work }>(function MetaBlock({ work }, ref) {
+  const divider = useInk({
+    recipe: metaDividerRecipe,
+    params: {},
+    seed: `divider|${work.id}`,
+    pad: 3,
+  });
+  const { titleSegs, subSegs } = splitTitleAnnotations(work);
+  return (
+    <div ref={ref} style={{ flex: "0 0 auto", paddingBottom: 10, marginBottom: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 6,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+        }}
+      >
+        <span
+          style={{
+            fontFamily: "var(--cr-font-reading)",
+            fontWeight: 600,
+            fontSize: 15,
+            color: "var(--cr-ink-primary)",
+          }}
+        >
+          {titleSegs.map((seg, i) =>
+            seg.anchor ? (
+              <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|t`} />
+            ) : (
+              <span key={i}>{seg.text}</span>
+            ),
+          )}
+        </span>
+        {work.subtitle && (
+          <span style={{ fontFamily: "var(--cr-font-meta)", fontSize: 10.5, color: "var(--cr-ink-secondary)" }}>
+            {subSegs.map((seg, i) =>
+              seg.anchor ? (
+                <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|s`} />
+              ) : (
+                <span key={i}>{seg.text}</span>
+              ),
+            )}
+          </span>
+        )}
+        <span
+          style={{
+            fontFamily: "var(--cr-font-meta)",
+            fontSize: 10.5,
+            color: "var(--cr-ink-secondary)",
+            marginLeft: "auto",
+          }}
+        >
+          {work.era_or_period ? `〔${work.era_or_period}〕` : ""}
+          {work.author}
+          {work.translator ? `（${work.translator}）` : ""}
+        </span>
+      </div>
+      {/* 手绘分割线：host 需实高（h=0 时引擎 readSize 拿不到 box 不渲染）；SVG 绝对定位不参与布局 */}
+      <div
+        ref={divider.hostRef}
+        {...divider.hostProps}
+        className="isolate"
+        style={{ position: "relative", height: 3, marginTop: 8 }}
+      >
+        {divider.node}
+      </div>
+    </div>
+  );
+});
+
+/** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏）→ postscript（暖纸底块） */
+function BodyArea({
+  work,
+  spec,
+  scrollRootRef,
+  bodyInnerRef,
+}: {
+  work: Work;
+  spec: (typeof TIER_SPEC)[LayoutTier];
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
+  bodyInnerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const stanzaBreaks = new Set(work.stanza_breaks ?? []);
+
+  const inner = (
+    <div
+      ref={bodyInnerRef}
+      style={{
+        fontFamily: "var(--cr-font-reading)",
+        fontSize: spec.fontSize,
+        lineHeight: spec.lineHeight,
+        color: "var(--cr-ink-primary)",
+        userSelect: "text",
+        WebkitUserSelect: "text",
+        cursor: "text",
+      }}
+    >
+      {work.preface && <PrefaceBlock work={work} />}
+      {work.paragraphs.map((p, i) => (
+        <React.Fragment key={i}>
+          <p
+            style={{
+              margin: 0,
+              marginTop: i > 0 && stanzaBreaks.has(i - 1) ? 14 : undefined,
+            }}
+          >
+            <AnnotatedText
+              text={p}
+              annotations={work.annotations}
+              target="body"
+              paragraphIndex={i}
+              seedBase={`${work.id}|b${i}`}
+            />
+          </p>
+          {stanzaBreaks.has(i) && <StanzaStar seedBase={`${work.id}|star${i}`} />}
+        </React.Fragment>
+      ))}
+      {work.postscript && <PostscriptBlock work={work} />}
+    </div>
+  );
+
+  if (!spec.scroll) return inner;
+  return (
+    <div ref={scrollRootRef} style={{ flex: "0 1 auto", minHeight: 0 }}>
+      <ScrollArea className="h-full">{inner}</ScrollArea>
+    </div>
+  );
+}
+
+/** 题记小序：次级墨色缩进排印 + 左侧 2px 朱砂细竖线（DESIGN §3.2） */
+function PrefaceBlock({ work }: { work: Work }) {
+  return (
+    <div
+      style={{
+        margin: "0 0 10px",
+        padding: "2px 0 2px 10px",
+        borderLeft: "2px solid var(--cr-accent-cinnabar)",
+        color: "var(--cr-ink-secondary)",
+        fontSize: "0.93em",
+        lineHeight: 1.6,
+      }}
+    >
+      <AnnotatedText
+        text={work.preface ?? ""}
+        annotations={work.annotations}
+        target="preface"
+        paragraphIndex={null}
+        seedBase={`${work.id}|pre`}
+      />
+    </div>
+  );
+}
+
+/** 尾评/眉批/译本说明：暖纸底块（DESIGN §3.2） */
+function PostscriptBlock({ work }: { work: Work }) {
+  return (
+    <div
+      style={{
+        marginTop: 12,
+        padding: "8px 12px",
+        background: "var(--cr-bg-paper-hover)",
+        borderRadius: 6,
+        color: "var(--cr-ink-secondary)",
+        fontSize: "0.9em",
+        lineHeight: 1.6,
+      }}
+    >
+      {work.postscript}
+    </div>
+  );
+}
+
+/** 分阕朱砂微星标：14px 留白带中心的手绘小星（cundu-stanza-star） */
+function StanzaStar({ seedBase }: { seedBase: string }) {
+  const { hostRef, hostProps, node } = useInk({
+    recipe: stanzaStarRecipe,
+    params: {},
+    seed: seedBase,
+    pad: 3,
+  });
+  return (
+    <div
+      aria-hidden="true"
+      ref={hostRef}
+      {...hostProps}
+      className="isolate"
+      style={{ position: "relative", height: 14 }}
+    >
+      {node}
+    </div>
   );
 }

@@ -43,6 +43,8 @@ export const BUFFER_PX = 16;
 let chargeTimer: ReturnType<typeof setTimeout> | null = null;
 let graceTimer: ReturnType<typeof setTimeout> | null = null;
 let velocityGate: (() => boolean) | null = null;
+/** 最近一次实测/预估的卡片原始矩形（expandRegionForBubble 并集基底） */
+let lastCardRect: Rect | null = null;
 
 function clearTimers() {
   if (chargeTimer !== null) {
@@ -121,6 +123,9 @@ interface ReaderMachine {
   rejectCharge: () => void;
   /** ReadingCard 渲染后实测卡片矩形，覆盖预估值 */
   refreshCardRect: (rect: Rect) => void;
+  /** 注疏气泡浮出卡片+缓冲带时，把可交互区域扩为「卡片∪气泡」；
+   * 传 null 恢复纯卡片区域（气泡关闭）。否则鼠标移上气泡会触发 exit→收起。 */
+  expandRegionForBubble: (bubbleRect: Rect | null) => void;
   registerVelocityGate: (gate: (() => boolean) | null) => void;
   /** 键盘切篇（←/→/J/K）；手势切篇 P4 接入，共用本入口 */
   queueNext: () => void;
@@ -195,6 +200,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
       queueIndex >= works.length
         ? END_CARD
         : estimateCardRect(works[queueIndex]);
+    lastCardRect = rect;
     pushRegion("card", rect);
     // 未读主推荐：展开即阅（P2 语义），Rust 侧落库
     if (queueIndex === 0) useLibrary.getState().markMainViewed();
@@ -218,7 +224,24 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   refreshCardRect: (rect) => {
     const { phase } = get();
     if (phase !== "EXPANDED" && phase !== "GRACE_EXIT") return;
+    lastCardRect = rect;
     pushRegion("card", clampToEnvelope(inflate(rect, BUFFER_PX)));
+  },
+
+  expandRegionForBubble: (bubbleRect) => {
+    const { phase } = get();
+    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT") return;
+    if (!bubbleRect) {
+      // 气泡关闭：恢复纯卡片区域（同 kind 替换不裁决，下一次 mousemove 重评）
+      if (lastCardRect) pushRegion("card", clampToEnvelope(inflate(lastCardRect, BUFFER_PX)));
+      return;
+    }
+    if (!lastCardRect) return;
+    const x0 = Math.min(lastCardRect.x, bubbleRect.x);
+    const y0 = Math.min(lastCardRect.y, bubbleRect.y);
+    const x1 = Math.max(lastCardRect.x + lastCardRect.width, bubbleRect.x + bubbleRect.width);
+    const y1 = Math.max(lastCardRect.y + lastCardRect.height, bubbleRect.y + bubbleRect.height);
+    pushRegion("card", clampToEnvelope(inflate({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, BUFFER_PX)));
   },
 
   registerVelocityGate: (gate) => {
@@ -238,6 +261,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     set({ queueIndex: next });
     const rect =
       next >= works.length ? END_CARD : estimateCardRect(works[next]);
+    lastCardRect = rect;
     pushRegion("card", rect);
   },
 
@@ -252,7 +276,9 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     const prev = Math.min(queueIndex - 1, works.length - 1);
     debug(`[machine] prev ${queueIndex}->${prev} works=${works.length}`);
     set({ queueIndex: prev });
-    pushRegion("card", estimateCardRect(works[prev]));
+    const rect = estimateCardRect(works[prev]);
+    lastCardRect = rect;
+    pushRegion("card", rect);
   },
 }));
 

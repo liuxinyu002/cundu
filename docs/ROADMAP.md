@@ -199,7 +199,7 @@
 
 ---
 
-## Phase 3 — 三档排印自适应与 `@looseleaf` 墨迹体系
+## Phase 3 — 三档排印自适应与 `@looseleaf` 墨迹体系 ◐ 代码完成（2026-11-09，人工验证进行中）
 
 *目标：三档容器按预计算档位自适应呈现；v1.3 Schema 全字段渲染（preface/分阕/尾评/注疏）；手绘墨框视觉体系落地，展开/滚动期间零 Reflow、零随机抖动。*
 *依赖：Phase 2（需真实差异语料验证三档）*
@@ -214,33 +214,34 @@
 ### Task Checklist
 
 #### 墨迹引擎（@looseleaf 集成，源码入库）
-- [ ] `components.json` 注册 registry：`"registries": { "@looseleaf": "https://kevintngo.github.io/looseleaf/r/{name}.json" }`
-- [ ] `npx shadcn@latest add @looseleaf/tooltip`——组件与墨迹引擎以源码落入 `components/ui/` 与 `lib/ink/`（非 npm 依赖，无运行时更新）
-- [ ] App 根包裹 `InkProvider`（`@/lib/ink/react`）
-- [ ] **`--ll-*` 覆写守护**：单组件安装会「总是写入」非色彩 Looseleaf Token——每次安装/重装后，必须把 DESIGN §5 调校值（seed 42 / 笔宽 1.25 / 笔压 1.25 / 曲率 1.6 / 主线不透明度 0.55）覆写回 `tokens.css`；加一条快照单测或 CI 检查防回退
-- [ ] 基于入库的 `lib/ink` 引擎编写自定义 recipes（`lib/ink/recipes/`）：双轨矩形外框、右上折角、分割线、注疏虚线下划线、朱砂微星标、「藏書」印章
-- [ ] 确定性保证：同 seed 同尺寸输出位一致（快照单测）；档位切换时仅重映射 `viewBox`，严禁重新随机生成
-- [ ] SVG `<svg aria-hidden="true">` + `pointer-events: none` 绝对定位于真实 DOM 下方
+- [x] `components.json` 注册 registry：`"registries": { "@looseleaf": "https://kevintngo.github.io/looseleaf/r/{name}.json" }`（另装 scroll-area，白名单内）
+- [x] `npx shadcn@latest add @looseleaf/tooltip`——组件与墨迹引擎以源码落入 `components/ui/` 与 `lib/ink/`（100 文件，非 npm 依赖）；**注意**：shadcn v4 需 tsconfig `paths`（TS6 无需 baseUrl）+ vite alias，否则源码落入字面 `@/` 目录
+- [x] App 根包裹 `InkProvider`（`@/lib/ink/react`）+ `TooltipProvider delayDuration=80`
+- [x] **`--ll-*` 覆写守护**：单组件安装会「总是写入」非色彩 Looseleaf Token——每次安装/重装后，必须把 DESIGN §5 调校值（seed 42 / 笔宽 1.25 / 笔压 1.25 / 曲率 1.6 / 主线不透明度 0.55）覆写回 `tokens.css`；已加快照单测防回退（`src/__tests__/ink-guard.test.ts`，10 例全绿）。映射：`--ll-stroke-fine 1.56`（=1.25×1.25，engine width=1.56/1.7 → 主墨线 1.56px/副笔触 1.06px）、`--ll-wobble 2`（曲率 1.6px = 基础 wob.amp 0.8×2）、墨色/朱砂 paint 色重定向到 `--cr-*`；`:root:root`/`html:root body` 特异性压主题块，刻意不提 `[data-density="calm"]` 特异性保留 Calm 降级；守护块同时修复主题块强加的 body 不透明背景（透明 NSPanel 必须透明）
+- [x] 基于入库的 `lib/ink` 引擎编写自定义 recipes（`lib/ink/recipes/cundu-ink.ts`）：双轨矩形外框（pinned 副笔触朱砂分支）、右上折角、分割线、注疏虚线下划线、朱砂微星标、「藏書」印章、气泡内框（DESIGN §6.2 内框 opacity 0.28）
+- [x] 确定性保证：同 seed 同尺寸输出位一致（快照单测 runRecipe 逐字节比对）；档位切换时同 seed 重入按新 box 重映射，严禁重新随机
+- [x] SVG `<svg aria-hidden="true">` + `pointer-events: none` 绝对定位于真实 DOM 下方（引擎 InkSvg 自带；宿主元素需 `isolate` 建立层叠上下文，否则 z-index:-1 落到背景之下）
 
 #### 排版
-- [ ] 三档容器组件化：按 `works.layout_tier` 映射宽/字号/行高/内边距/高度策略
-- [ ] Kevin Sans 自托管：字体文件入 `src/assets/fonts/`（离线 App 禁止 CDN `@import`），`--cr-font-hand` 生效；核对源仓库字体授权（A2 决议）
-- [ ] Auto-Hug：Tier S 高度 = 内容自然高度；Tier M 优先单屏、超限滚动；Tier L `min(440, 可用视口高)`
-- [ ] 展开动画前预计算并锁定行宽：220ms 动画期间宽度固定，严禁逐帧文本 Reflow
-- [ ] preface：`--cr-ink-secondary` 缩进排印 + 左侧 2px 朱砂竖线
-- [ ] `stanza_breaks`：命中段落下方 14px 留白 + 朱砂微星标
-- [ ] postscript：`--cr-bg-paper-hover` 暖纸底块
-- [ ] 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；长文滚动时元信息粘性置顶
-- [ ] 切篇高度自适应过渡 200ms `cubic-bezier(0.25,1,0.5,1)`
+- [x] 三档容器组件化：按 `works.layout_tier` 映射宽/字号/行高/内边距/高度策略（`TIER_SPEC`，DESIGN §3.1 全量参数）
+- [x] Kevin Sans 自托管：字体文件入 `src/assets/fonts/`（含 LICENSE.md 授权说明，仓库 MIT 经 GitHub API 核验），`styles/fonts.css` 三族 @font-face（Hand/Script/Type 同源异度量），`--cr-font-hand` 生效
+- [x] Auto-Hug：Tier S 高度 = 内容自然高度；Tier M 优先单屏、超限滚动；Tier L `min(440, 可用视口高)`
+- [x] 展开动画前预计算并锁定行宽：220ms 动画期间宽度固定（clip-path reveal 无逐帧 Reflow）；切篇实测 metaH/bodyNat 在 layout effect paint 前完成并锁定壳高
+- [x] preface：`--cr-ink-secondary` 缩进排印 + 左侧 2px 朱砂竖线
+- [x] `stanza_breaks`：命中段落下方 14px 留白 + 朱砂微星标
+- [x] postscript：`--cr-bg-paper-hover` 暖纸底块
+- [x] 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线（title 目标注疏锚定按 DATA 口径分发到标题/副标 span）；长文滚动时元信息静态置顶（位于滚动区外，视觉等效 sticky 且零粘性副作用）
+- [x] 切篇高度自适应过渡 200ms `cubic-bezier(0.25,1,0.5,1)`（Motion height 动画；首挂载不动画；高度动画期间墨框同 seed 确定性重绘，无随机抖动）
 
 #### 注疏
-- [ ] `AnnotatedText.tsx`：词组锚定（含 occurrence 第 N 次匹配、title/preface/body 三 target）+ 手绘虚线下划线
-- [ ] 气泡：Radix Tooltip 定制——`onOpenAutoFocus/onCloseAutoFocus` preventDefault（DESIGN §6.3 守则 1）、`collisionPadding=12`、`delayDuration=80`、max-w 180px、深墨底 + 手绘浅纸内框
-- [ ] 气泡头部 `--cr-font-meta` 等宽渲染「词条 · phonetic」（朱砂色），下方释义
+- [x] `AnnotatedText.tsx`：词组锚定（含 occurrence 第 N 次匹配、title/preface/body 三 target）+ 手绘虚线下划线（recipe 画于 span box 底部 y=h-2.5；顶部 y=2 会飘到字上方，实测教训）
+- [x] 气泡：Radix Tooltip 定制——Radix Tooltip Content 天然不可聚焦、无 onOpenAutoFocus API（守则 1 的意图即零抢焦，已达成并在代码注释说明）、`collisionPadding=12`、`delayDuration=80`、max-w 180px、深墨底 + 手绘浅纸内框
+- [x] 气泡头部 `--cr-font-meta` 等宽渲染「词条 · phonetic」（朱砂色），下方释义
+- [x] **区域并集（实施中发现的架构缺口）**：气泡常浮出「卡片+16px 缓冲带」，鼠标移上气泡会触发 region:exit→卡片收起；气泡打开时 `expandRegionForBubble` 把可交互区扩为卡片∪气泡（复用 P2「同 kind 替换不裁决」），关闭恢复
 
 #### 滚动
-- [ ] scroll-area：3px 隐形滚动条（滚动时浮现浅墨滑块），overlay 方式绝不占用正文布局宽度（防折行重排）
-- [ ] 滚动实时进度按作品 ID 暂存内存（持久化写入在 P4）
+- [x] scroll-area：`@looseleaf/scroll-area`（Radix overlay，absolute 定位零布局宽度防折行重排）；平时隐形悬停/滚动时浮现（Radix hover 型）
+- [x] 滚动实时进度按作品 ID 暂存内存（`scrollMemory` Map，P4 落 `save_scroll_progress`）
 
 #### Testing
 - [ ] 5 类样本实测：绝句(S) / 小令(S+分阕) / 律诗(M) / 《水调歌头》(M+preface+postscript+title 注疏) / 志怪短篇(L)

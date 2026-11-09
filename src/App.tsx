@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { debug } from "@tauri-apps/plugin-log";
+import { InkProvider } from "@/lib/ink/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useLibrary } from "./stores/useLibrary";
 import {
   initRegionEvents,
@@ -104,16 +106,22 @@ export default function App() {
   }, []);
 
   return (
-    <div
-      style={{
-        position: "relative",
-        width: "100vw",
-        height: "100vh",
-        overflow: "hidden",
-      }}
-    >
-      <EdgeDot />
-      <ReadingCard />
-    </div>
+    /* InkProvider：@looseleaf 墨迹引擎全局作用域（ROADMAP P3）；
+       TooltipProvider：注疏气泡 delayDuration=80（DESIGN §6.2） */
+    <InkProvider tier="lo">
+      <TooltipProvider delayDuration={80}>
+        <div
+          style={{
+            position: "relative",
+            width: "100vw",
+            height: "100vh",
+            overflow: "hidden",
+          }}
+        >
+          <EdgeDot />
+          <ReadingCard />
+        </div>
+      </TooltipProvider>
+    </InkProvider>
   );
 }

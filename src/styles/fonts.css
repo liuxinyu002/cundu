@@ -1,0 +1,85 @@
+/*
+ * Kevin Sans 自托管（A2 决议：离线 App 禁止 CDN @import）
+ * 定义与 Looseleaf 主题一致的三族名（Hand/Script/Type 同文件不同度量），
+ * 供 --cr-font-hand 与主题 @theme --font-* 使用。
+ */
+@font-face {
+  font-family: "Kevin Sans";
+  src: url("./KevinSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kevin Sans";
+  src: url("./KevinSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kevin Sans Hand";
+  src: url("./KevinSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 88%;
+  ascent-override: 120.45%;
+  descent-override: 60.23%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Kevin Sans Hand";
+  src: url("./KevinSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 88%;
+  ascent-override: 120.45%;
+  descent-override: 60.23%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Kevin Sans Script";
+  src: url("./KevinSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 75%;
+  ascent-override: 128%;
+  descent-override: 40%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Kevin Sans Script";
+  src: url("./KevinSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 75%;
+  ascent-override: 128%;
+  descent-override: 40%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Kevin Sans Type";
+  src: url("./KevinSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 94%;
+  ascent-override: 110%;
+  descent-override: 50%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Kevin Sans Type";
+  src: url("./KevinSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 94%;
+  ascent-override: 110%;
+  descent-override: 50%;
+  line-gap-override: 0%;
+}
