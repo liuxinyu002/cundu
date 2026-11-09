@@ -20,12 +20,21 @@
  *   - 滚动条为 Radix overlay（absolute 定位，零布局宽度），滚动不触发布局折行。
  */
 import * as React from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { debug } from "@tauri-apps/plugin-log";
-import { AnimatePresence, motion, usePresence } from "motion/react";
+import { invoke } from "@tauri-apps/api/core";
+import { AnimatePresence, animate, motion, useMotionValue, usePresence } from "motion/react";
+import { useDrag } from "@use-gesture/react";
 import { useInk, useMergedRef } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { cardFrameRecipe, metaDividerRecipe, stanzaStarRecipe } from "@/lib/ink/recipes/cundu-ink";
+import {
+  cardFrameRecipe,
+  dogEarRecipe,
+  metaDividerRecipe,
+  sealStampRecipe,
+  stanzaStarRecipe,
+} from "@/lib/ink/recipes/cundu-ink";
+import { swipeCommit } from "../lib/gestures";
 import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
 import type { LayoutTier, Work } from "../types/work";
@@ -44,23 +53,31 @@ const TIER_SPEC: Record<
 /** Tier M/L 卡片高度上限（宿主包络 480px 减去安全余量，DESIGN §1.2） */
 const CARD_MAX_H = 440;
 
-/** 滚动进度（P3 仅内存按作品 ID 暂存；P4 经 save_scroll_progress 持久化） */
+/** 滚动进度：会话内内存缓存（切篇即时恢复）+ P4 起经 save_scroll_progress 持久化 */
 const scrollMemory = new Map<string, number>();
+
+/** 切篇拖拽跟手阻尼与微倾角系数（DESIGN §4.2：≤1.5deg） */
+const DRAG_DAMPING = 0.5;
+const DRAG_TILT_FACTOR = 0.02;
+/** 卡片两侧可拖拽边距把手宽度（覆盖 padding 大部，不侵入正文选择区） */
+const GUTTER_PX = 18;
 
 export function ReadingCard() {
   const phase = useReaderMachine((s) => s.phase);
   const queueIndex = useReaderMachine((s) => s.queueIndex);
+  const edge = useReaderMachine((s) => s.edge);
   const works = useLibrary((s) => s.works);
   const work = works[queueIndex];
   const isEnd = queueIndex >= works.length;
 
-  const visible = phase === "EXPANDED" || phase === "GRACE_EXIT";
+  const visible = phase === "EXPANDED" || phase === "GRACE_EXIT" || phase === "PINNED";
 
   return (
     <div
       style={{
         position: "absolute",
-        right: BUFFER_PX,
+        // 左右镜像停靠（FR-01）：卡片在缓冲带内侧，微点留在窗口边缘
+        ...(edge === "left" ? { left: BUFFER_PX } : { right: BUFFER_PX }),
         top: "50%",
         transform: "translateY(-50%)",
         // 不设 pointerEvents:none：滚轮滚动长文需要 DOM 接收事件；
@@ -79,16 +96,66 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   const [isPresent] = usePresence();
   const ref = useRef<HTMLDivElement>(null);
   const refreshCardRect = useReaderMachine((s) => s.refreshCardRect);
+  const phase = useReaderMachine((s) => s.phase);
+  const edge = useReaderMachine((s) => s.edge);
+  const pinned = phase === "PINNED";
 
   // 切篇高度过渡目标（px；null = 自然高度，仅首挂载前）
   const [contentH, setContentH] = useState<number | null>(null);
   const frame = useInk({
     recipe: cardFrameRecipe,
-    params: { pinned: false }, // 钉住态副笔触染朱砂：P4 接入
+    params: { pinned }, // 钉住态副笔触染朱砂（DESIGN §6.1 原则 3）；同 seed 重入确定性重绘
     seed: 42, // --ll-seed-default（DESIGN §5）
     pad: 8,
   });
   const shellRef = useMergedRef(ref, frame.hostRef);
+
+  // 切篇拖拽（FR-04）：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇、未达回弹。
+  // 光标拖出窗口（事件流断供）时由 machine 经 onForceEnd 强制结算（甩出即切篇），
+  // 后续残余 drag/pointerup 事件用 endedRef 屏蔽，新拖拽由 dragstart 重新武装。
+  const dragX = useMotionValue(0);
+  const tilt = useMotionValue(0);
+  const lastOffset = useRef<[number, number]>([0, 0]);
+  const endedRef = useRef(false);
+
+  const finishDrag = (commit: boolean, offset: [number, number]) => {
+    useReaderMachine.getState().setDragging(false);
+    if (commit && !isEnd) {
+      const dir = swipeCommit(offset[0], offset[1]);
+      if (dir === "next") useReaderMachine.getState().queueNext();
+      else if (dir === "prev") useReaderMachine.getState().queuePrev();
+    }
+    // 提交后弹回原位（新内容 140ms 淡入 + 200ms 高度过渡覆盖滑入感）；未达阈值回弹
+    animate(dragX, 0, { type: "spring", stiffness: 420, damping: 34 });
+    animate(tilt, 0, { duration: 0.18 });
+  };
+
+  const bind = useDrag(
+    (state) => {
+      if (state.type === "dragstart") {
+        endedRef.current = false;
+        lastOffset.current = [0, 0];
+        useReaderMachine.getState().setDragging(true, () => {
+          if (endedRef.current) return;
+          endedRef.current = true;
+          finishDrag(true, lastOffset.current);
+        });
+        return;
+      }
+      if (endedRef.current) return; // 强制结算后的事件余波
+      if (state.type === "drag") {
+        lastOffset.current = [state.offset[0], state.offset[1]];
+        const dx = state.offset[0];
+        dragX.set(dx * DRAG_DAMPING);
+        tilt.set(Math.max(-1.5, Math.min(1.5, dx * DRAG_TILT_FACTOR)));
+        return;
+      }
+      // dragend | dragcancel
+      endedRef.current = true;
+      finishDrag(state.type === "dragend", state.offset);
+    },
+    { pointer: { buttons: [1] }, enabled: !isEnd },
+  );
 
   // 自测自推（仅在场；切换/复活后动画完成时重测覆盖过渡值）
   const measure = () => {
@@ -110,9 +177,13 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       /* opacity:1 必须显式声明 —— 复活（快速移出又移回，退场动画中途
          presence 翻回 true）时 exit 已把 opacity 归零，animate 目标若不含
          opacity 则永远不会拉回 1，卡片隐形（2026-11-06 trace 实证） */
-      initial={{ clipPath: "inset(0 100% 0 0 round 10px)", scaleX: 1, opacity: 1 }}
+      initial={{
+        clipPath: edge === "left" ? "inset(0 0 0 100% round 10px)" : "inset(0 100% 0 0 round 10px)",
+        scaleX: 1,
+        opacity: 1,
+      }}
       animate={{
-        clipPath: "inset(0 0% 0 0 round 10px)",
+        clipPath: edge === "left" ? "inset(0 0 0 0% round 10px)" : "inset(0 0% 0 0 round 10px)",
         scaleX: 1,
         opacity: 1,
         transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
@@ -123,7 +194,8 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
         transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] },
       }}
       style={{
-        transformOrigin: "right center",
+        position: "relative", // 折角/边距把手/墨框层叠定位基底
+        transformOrigin: edge === "left" ? "left center" : "right center", // 贴边镜像展开原点（FR-01）
         width: cardW,
         background: "var(--cr-bg-paper)",
         borderRadius: "var(--cr-radius-card)",
@@ -131,10 +203,25 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
         // 展开动画前宽度即已固定（预锁定行宽）；高度由内容决定
         maxHeight: isEnd ? undefined : CARD_MAX_H,
         overflow: "hidden",
+        x: dragX,
+        rotate: tilt,
       }}
       className="isolate"
     >
-      {frame.node}
+      {/* 墨框：钉住态切换时新旧两帧（同 seed 同 box，参数不同）交叉淡入淡出，
+          避免 SVG innerHTML 瞬换的跳变；determinism 由引擎保证 */}
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={pinned ? "ink-pinned" : "ink-idle"}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: -1 }}
+        >
+          {frame.node}
+        </motion.div>
+      </AnimatePresence>
       {/* 高度过渡壳：切篇时从旧篇高度 200ms 过渡到新篇（首挂载不动画） */}
       <motion.div
         initial={false}
@@ -148,6 +235,7 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
           <WorkBody
             key={contentKey}
             work={work}
+            dragBind={bind}
             onNaturalHeight={(h) => {
               setContentH(h);
               measure();
@@ -155,6 +243,22 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
           />
         ) : null}
       </motion.div>
+      {!isEnd && (
+        <>
+          {/* 卡片两侧边距把手（FR-04 拖拽切篇，正文区不参与——文本选区优先） */}
+          <div
+            aria-hidden="true"
+            {...bind()}
+            style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: GUTTER_PX, zIndex: 3, cursor: "grab", touchAction: "none" }}
+          />
+          <div
+            aria-hidden="true"
+            {...bind()}
+            style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: GUTTER_PX, zIndex: 3, cursor: "grab", touchAction: "none" }}
+          />
+          <DogEar pinned={pinned} onToggle={() => useReaderMachine.getState().togglePin()} />
+        </>
+      )}
     </motion.div>
   );
 }
@@ -187,9 +291,12 @@ function EndCard() {
 
 function WorkBody({
   work,
+  dragBind,
   onNaturalHeight,
 }: {
   work: Work;
+  /** 切篇拖拽 bind（与卡片两侧边距把手共用）：元信息区也可发起拖拽 */
+  dragBind: () => React.HTMLAttributes<HTMLDivElement>;
   onNaturalHeight: (h: number) => void;
 }) {
   const tier = work._computed.layout_tier;
@@ -198,6 +305,25 @@ function WorkBody({
   const metaRef = useRef<HTMLDivElement>(null);
   const bodyInnerRef = useRef<HTMLDivElement>(null);
   const scrollRootRef = useRef<HTMLDivElement>(null);
+
+  // P4：展开即拉取 user_work_state（收藏值 + 持久化滚动进度），每会话一次；
+  // loadQueue 已预取，此处兜底异步完成后补恢复（若用户尚未滚动）
+  useEffect(() => {
+    useLibrary.getState().fetchState(work.id);
+  }, [work.id]);
+
+  // 收藏印章闪现（FR-06 / DESIGN §6.2：仅按 S 收藏那一刻闪现，零 Chrome 不常驻）
+  const fav = useLibrary((s) => s.states[work.id]?.isFavorite ?? false);
+  const [sealKey, setSealKey] = useState(0);
+  const [sealOn, setSealOn] = useState(false);
+  const prevFav = useRef(fav);
+  useEffect(() => {
+    if (fav && !prevFav.current) {
+      setSealKey((k) => k + 1);
+      setSealOn(true);
+    }
+    prevFav.current = fav;
+  }, [fav]);
 
   // 挂载瞬间（paint 前）实测：元信息高 + 正文自然高 → 上报壳内容目标高度；
   // 同时恢复该篇滚动进度（P3 内存）
@@ -216,19 +342,58 @@ function WorkBody({
         scrollRootRef.current.style.height = `${scrollH}px`;
         const vp = scrollRootRef.current.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
         if (vp) {
-          // 恢复该篇滚动进度（P4 起持久化；先恢复再挂监听避免保存回写覆盖）
-          vp.scrollTop = scrollMemory.get(work.id) ?? 0;
+          // 恢复滚动进度（P4 持久化；先恢复再挂监听避免保存回写覆盖）。
+          // 优先会话内存值；saved_content_hash 与当前不匹配 → 安全重置（DATA.md §3）
+          const st = useLibrary.getState().states[work.id];
+          const hashOk = !st?.savedHash || st.savedHash === work._computed.content_hash;
+          if (hashOk) {
+            vp.scrollTop = scrollMemory.get(work.id) ?? st?.scrollTop ?? 0;
+          } else {
+            scrollMemory.delete(work.id);
+            vp.scrollTop = 0;
+          }
+          // 启动预取未就绪时（直展开竞态）：fetch 完成后补恢复一次
+          void useLibrary.getState().fetchState(work.id).then(() => {
+            if (scrollMemory.has(work.id)) return; // 会话内已有即时位置
+            const s2 = useLibrary.getState().states[work.id];
+            if (!s2) return;
+            const ok = !s2.savedHash || s2.savedHash === work._computed.content_hash;
+            vp.scrollTop = ok ? s2.scrollTop : 0;
+          });
           let raf = 0;
+          let persistTimer: ReturnType<typeof setTimeout> | null = null;
+          const persist = (top: number, completed: boolean) => {
+            invoke("save_scroll_progress", {
+              workId: work.id,
+              scrollTopPx: top,
+              // readCompleted 仅在触底时传 true（Rust 侧 MAX 粘滞）；平时不回退完成态
+              readCompleted: completed || undefined,
+            }).catch((e) => console.error("save_scroll_progress failed:", e));
+          };
           const onScroll = () => {
             cancelAnimationFrame(raf);
             raf = requestAnimationFrame(() => {
-              scrollMemory.set(work.id, vp.scrollTop);
+              const top = vp.scrollTop;
+              scrollMemory.set(work.id, top);
+              if (persistTimer !== null) clearTimeout(persistTimer);
+              // debounce ~150ms 实时落库；触底判定 read_completed
+              persistTimer = setTimeout(() => {
+                persistTimer = null;
+                const atBottom = top + vp.clientHeight >= vp.scrollHeight - 2;
+                persist(top, atBottom);
+              }, 150);
             });
           };
           vp.addEventListener("scroll", onScroll, { passive: true });
           return () => {
             vp.removeEventListener("scroll", onScroll);
             cancelAnimationFrame(raf);
+            // 切篇/收起时冲刷 debounce 中未落库的位置
+            if (persistTimer !== null) {
+              clearTimeout(persistTimer);
+              persistTimer = null;
+              persist(vp.scrollTop, false);
+            }
           };
         }
       }
@@ -244,14 +409,90 @@ function WorkBody({
       animate={{ opacity: 1 }}
       transition={{ delay: 0.06, duration: 0.14, ease: "easeOut" }}
       style={{
+        position: "relative", // 收藏印章闪现定位基底
         padding: `${spec.padY}px ${spec.padX}px`,
         display: "flex",
         flexDirection: "column",
       }}
     >
-      <MetaBlock ref={metaRef} work={work} />
+      {/* 元信息区可发起切篇拖拽（FR-04）；不参与文本选区，拖拽不误选字 */}
+      <div
+        {...dragBind()}
+        style={{ flex: "0 0 auto", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+      >
+        <MetaBlock ref={metaRef} work={work} />
+      </div>
       <BodyArea work={work} spec={spec} scrollRootRef={scrollRootRef} bodyInnerRef={bodyInnerRef} />
+      {sealOn && (
+        <motion.div
+          key={sealKey}
+          initial={{ opacity: 0, scale: 1.18, rotate: -6 }}
+          animate={{
+            opacity: [0, 0.92, 0.92, 0],
+            scale: [1.18, 1, 1, 0.98],
+            rotate: [-6, -2.5, -2.5, -2.5],
+          }}
+          transition={{ duration: 0.9, times: [0, 0.18, 0.55, 1], ease: "easeOut" }}
+          onAnimationComplete={() => setSealOn(false)}
+          style={{ position: "absolute", left: 6, top: 6, width: 44, height: 44, zIndex: 5, pointerEvents: "none" }}
+        >
+          <SealStamp />
+        </motion.div>
+      )}
     </motion.div>
+  );
+}
+
+/** 收藏印章闪现：朱砂手绘「藏書」方印（sealStampRecipe，同 seed 确定性） */
+function SealStamp() {
+  const ink = useInk({ recipe: sealStampRecipe, params: {}, seed: "seal|flash", pad: 4 });
+  return (
+    <div
+      ref={ink.hostRef}
+      {...ink.hostProps}
+      className="isolate"
+      style={{ position: "absolute", inset: 0 }}
+    />
+  );
+}
+
+/** 右上角手绘折角（Dog-Ear 24×24）：点击切钉住（FR-05）；未钉淡痕 hover 显现 */
+function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
+  const [hover, setHover] = useState(false);
+  const ink = useInk({ recipe: dogEarRecipe, params: { pinned }, seed: "dogear|card", pad: 4 });
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={pinned ? "取消钉住（P）" : "钉住（P）"}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        width: 26,
+        height: 26,
+        zIndex: 4, // 高于右侧边距把手，点击优先命中折角
+        cursor: "pointer",
+        background: "transparent",
+        border: "none",
+        padding: 0,
+        opacity: pinned || hover ? 1 : 0.45,
+        transition: "opacity 150ms ease",
+      }}
+    >
+      <div
+        ref={ink.hostRef}
+        {...ink.hostProps}
+        className="isolate"
+        style={{ position: "absolute", inset: 0 }}
+      />
+    </button>
   );
 }
 

@@ -13,6 +13,9 @@
  * - 零抢焦：悬停展开绝不 makeKey；点击卡片由 AppKit 使面板成为 key 窗口
  *   （NonactivatingPanel 语义），单键/Cmd+C 仅在点击后才可捕获——结论记录
  *   于 ROADMAP「验证记录」
+ *
+ * Phase 4（FR-01）：微点停靠锚点 {edge, y_ratio} 持久化于 tauri-plugin-store
+ * （dot-anchor.json）；左右镜像停靠，沿边缘拖拽实时 nudge、松手按百分比提交。
  */
 use std::ptr::NonNull;
 use std::sync::Mutex;
@@ -25,6 +28,7 @@ use objc2_app_kit::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelHandle, WebviewWindowExt};
 use tauri_nspanel::objc2_foundation::NSNotificationName;
+use tauri_plugin_store::StoreExt;
 // 注：tauri_panel! 宏展开会向本模块引入 objc2::{Message, AnyObject, MainThreadMarker,
 // ...}、objc2_app_kit::NSEvent 与 objc2_foundation::{NSNotification, NSPoint, ...}，
 // 上述路径无需（也不可）重复导入。
@@ -46,6 +50,93 @@ const HOTZONE: [f64; 4] = [
 
 /// 默认停靠：距顶 22% 屏高（微点中心）
 const DOT_Y_RATIO: f64 = 0.22;
+
+/// 微点停靠锚点持久化文件（app_store_dir 下）
+const DOT_STORE_FILE: &str = "dot-anchor.json";
+
+/// 停靠边缘（FR-01 左右镜像）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+}
+
+impl Edge {
+    fn as_str(self) -> &'static str {
+        match self {
+            Edge::Left => "left",
+            Edge::Right => "right",
+        }
+    }
+}
+
+/// 微点停靠锚点：边缘 + 垂直位置（微点中心占屏高比例）
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DotAnchor {
+    pub edge: Edge,
+    pub y_ratio: f64,
+}
+
+const DEFAULT_ANCHOR: DotAnchor = DotAnchor {
+    edge: Edge::Right,
+    y_ratio: DOT_Y_RATIO,
+};
+
+/// 锚点 DTO（IPC 往返）
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct AnchorDto {
+    pub edge: &'static str,
+    pub y_ratio: f64,
+}
+
+impl From<DotAnchor> for AnchorDto {
+    fn from(a: DotAnchor) -> Self {
+        AnchorDto { edge: a.edge.as_str(), y_ratio: a.y_ratio }
+    }
+}
+
+/// 从 store 读锚点（缺省/损坏值回退默认，y_ratio 钳制在合理区间）
+fn load_anchor(app: &AppHandle<Wry>) -> DotAnchor {
+    let mut a = DEFAULT_ANCHOR;
+    if let Ok(store) = app.store(DOT_STORE_FILE) {
+        if let Some(v) = store.get("edge") {
+            if v.as_str() == Some("left") {
+                a.edge = Edge::Left;
+            }
+        }
+        if let Some(v) = store.get("y_ratio") {
+            if let Some(f) = v.as_f64() {
+                if (0.02..=0.98).contains(&f) {
+                    a.y_ratio = f;
+                }
+            }
+        }
+    }
+    a
+}
+
+fn persist_anchor(app: &AppHandle<Wry>, anchor: DotAnchor) {
+    if let Ok(store) = app.store(DOT_STORE_FILE) {
+        store.set("edge", anchor.edge.as_str());
+        store.set("y_ratio", anchor.y_ratio);
+        if let Err(e) = store.save() {
+            log::info!("dot anchor save failed: {e}");
+        }
+    }
+}
+
+/// 应用新锚点：更新状态 + 持久化 + 主线程重定位面板（镜像含 x 轴）
+fn apply_anchor(app: &AppHandle<Wry>, anchor: DotAnchor) {
+    *app.state::<Interaction>().anchor.lock().unwrap() = anchor;
+    persist_anchor(app, anchor);
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = app2.state::<Interaction>();
+        if let Err(e) = position_panel(&state.panel, anchor) {
+            log::info!("reposition dot failed: {e:?}");
+        }
+    });
+}
 
 tauri_panel! {
     panel!(CunduPanel {
@@ -92,6 +183,8 @@ pub struct Interaction {
     panel: PanelHandle<Wry>,
     window: WebviewWindow<Wry>,
     region: Mutex<Region>,
+    /// 微点停靠锚点（edge + y_ratio；拖拽/换边命令更新，启动时从 store 读入）
+    anchor: Mutex<DotAnchor>,
     /// 键窗状态（用于诊断「点击卡片 → 面板成为 key 窗口」链路）
     key_state: Mutex<bool>,
 }
@@ -214,7 +307,13 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
 
     // 先上屏再定位：隐藏窗口期的 set_position 不总被 macOS 采纳
     panel.show();
-    let (cocoa_x, cocoa_y) = position_panel(&panel)?;
+    let anchor = load_anchor(app);
+    log::info!(
+        "dot anchor: edge={} y={:.3}",
+        anchor.edge.as_str(),
+        anchor.y_ratio
+    );
+    let (cocoa_x, cocoa_y) = position_panel(&panel, anchor)?;
 
     // tao 首次上屏后会重排窗口位置：300ms 后在主线程强制回钉停靠点
     let panel2 = panel.clone();
@@ -241,6 +340,7 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
             rect: HOTZONE,
             ignoring: true,
         }),
+        anchor: Mutex::new(anchor),
         key_state: Mutex::new(false),
     });
 
@@ -249,10 +349,11 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// 包络停靠：右缘、微点中心距顶 22% 屏高，整体钳制在屏内。
+/// 包络停靠：锚点边缘（左/右镜像）+ 微点中心距顶 y_ratio 屏高，整体钳制在屏内。
 /// 直接用 Cocoa setFrameOrigin（tauri 的 LogicalPosition 映射在此场景不可靠）。
 fn position_panel(
     panel: &PanelHandle<Wry>,
+    anchor: DotAnchor,
 ) -> tauri::Result<(f64, f64)> {
     // 坐标以 Cocoa NSScreen 为准（tauri Monitor 的 size/scale 在该设备报告失真，见验证记录）
     let mtm = objc2::MainThreadMarker::new().expect("main thread");
@@ -263,8 +364,12 @@ fn position_panel(
     let frame = screen.frame(); // 点单位；主屏 origin=(0,0)
     let screen_w = frame.size.width;
     let screen_h = frame.origin.y + frame.size.height;
-    let x = (screen_w - ENVELOPE_W).round();
-    let dot_center_y = (screen_h * DOT_Y_RATIO).round();
+    let x = if anchor.edge == Edge::Left {
+        0.0
+    } else {
+        (screen_w - ENVELOPE_W).round()
+    };
+    let dot_center_y = (screen_h * anchor.y_ratio).round();
     let y_top = (dot_center_y - ENVELOPE_H / 2.0)
         .round()
         .clamp(0.0, (screen_h - ENVELOPE_H).max(0.0));
@@ -337,5 +442,110 @@ fn install_space_observer(app: &AppHandle<Wry>) {
         )
     };
     std::mem::forget(observer);
+}
+
+/* ---------------- Phase 4：微点停靠锚点（FR-01 拖拽与持久化） ---------------- */
+
+fn current_anchor(app: &AppHandle<Wry>) -> DotAnchor {
+    *app.state::<Interaction>().anchor.lock().unwrap()
+}
+
+/// 读当前锚点（启动时前端校正镜像布局）
+#[tauri::command]
+pub fn get_dot_anchor(app: AppHandle<Wry>) -> AnchorDto {
+    current_anchor(&app).into()
+}
+
+/// 设置锚点（可只改一边）：持久化 + 重定位。换边时 y_ratio 保持。
+#[tauri::command]
+pub fn set_dot_anchor(
+    app: AppHandle<Wry>,
+    edge: Option<String>,
+    y_ratio: Option<f64>,
+) -> Result<AnchorDto, String> {
+    let mut a = current_anchor(&app);
+    if let Some(e) = edge {
+        a.edge = match e.as_str() {
+            "left" => Edge::Left,
+            "right" => Edge::Right,
+            other => return Err(format!("bad edge {other}")),
+        };
+    }
+    if let Some(r) = y_ratio {
+        if !(0.0..=1.0).contains(&r) {
+            return Err("y_ratio out of range".into());
+        }
+        a.y_ratio = r;
+    }
+    apply_anchor(&app, a);
+    log::info!(
+        "dot anchor set: edge={} y={:.3}",
+        a.edge.as_str(),
+        a.y_ratio
+    );
+    Ok(a.into())
+}
+
+/// 沿边缘拖拽：垂直位置实时随动（前端按 rAF 合并增量调用）。
+/// 钳制包络完整留在屏内（上下各留 4px 余量）。
+#[tauri::command]
+pub fn nudge_dot(app: AppHandle<Wry>, dy_px: f64) {
+    if !dy_px.is_finite() || dy_px == 0.0 {
+        return;
+    }
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return;
+        };
+        let state = app2.state::<Interaction>();
+        let p = state.panel.as_panel();
+        let screen = objc2_app_kit::NSScreen::screens(mtm)
+            .iter()
+            .next()
+            .expect("at least one screen");
+        let screen_h = screen.frame().origin.y + screen.frame().size.height;
+        let mut f = p.frame();
+        f.origin.y = (f.origin.y + dy_px).clamp(4.0, screen_h - ENVELOPE_H - 4.0);
+        p.setFrameOrigin(NSPoint::new(f.origin.x, f.origin.y));
+    });
+}
+
+/// 拖拽结束：由当前帧位置反算 y_ratio（屏高百分比）并持久化。
+#[tauri::command]
+pub fn commit_dot_position(app: AppHandle<Wry>) -> Result<AnchorDto, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let send = |a: Result<DotAnchor, String>| {
+            let _ = tx.send(a);
+        };
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            send(Err("no main thread marker".into()));
+            return;
+        };
+        let state = app2.state::<Interaction>();
+        let frame = state.panel.as_panel().frame();
+        let screen = objc2_app_kit::NSScreen::screens(mtm)
+            .iter()
+            .next()
+            .expect("at least one screen");
+        let screen_h = screen.frame().origin.y + screen.frame().size.height;
+        // 微点中心 = 包络垂直中点（距屏幕底部）；换算为屏高百分比并钳制
+        let center_y = frame.origin.y + frame.size.height / 2.0;
+        let mut a = *state.anchor.lock().unwrap();
+        a.y_ratio = (center_y / screen_h).clamp(0.02, 0.98);
+        send(Ok(a));
+    });
+    let anchor = rx
+        .recv_timeout(Duration::from_secs(1))
+        .map_err(|_| "main thread commit timeout")??;
+    persist_anchor(&app, anchor);
+    log::info!(
+        "dot position committed: edge={} y={:.3}",
+        anchor.edge.as_str(),
+        anchor.y_ratio
+    );
+    Ok(anchor.into())
 }
 

@@ -257,7 +257,7 @@
 
 ---
 
-## Phase 4 — 手势、钉住、收藏与进度持久化
+## Phase 4 — 手势、钉住、收藏与进度持久化 ◐ 代码完成（2026-11-09，人工验证进行中）
 
 *目标：FR-04/05/06 全量落地——切篇手势零冲突、钉住可靠、收藏与滚动进度跨会话保留。*
 *依赖：Phase 3*
@@ -277,28 +277,31 @@
 ### Task Checklist
 
 #### 手势（@use-gesture/react）
-- [ ] 元信息区/卡片边距水平拖拽：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇（200ms 高度过渡）、未达回弹
-- [ ] 正文区手势隔离：正文 pointer 事件 100% 优先原生文本选区，选字期间挂起卡片拖拽
-- [ ] 触控板双指横滑：wheel `deltaX` 阈值判定（与垂直滚动严格区分——垂直只滚正文）
-- [ ] 单键捕获：展开/钉住态面板 `makeKey`（P1 已验证）下监听 `P/S/F/Esc/J/K/←/→`；无输入冲突时才生效
+- [x] 元信息区/卡片边距水平拖拽：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇（200ms 高度过渡）、未达回弹（把手 = 两侧 18px 边距条 + 元信息区，正文不参与）
+- [x] 正文区手势隔离：正文不挂拖拽 bind，原生文本选区 100% 优先；选字期间卡片拖拽天然不触发（把手不覆盖正文）
+- [x] 触控板双指横滑：wheel `deltaX` 阈值判定（与垂直滚动严格区分——垂直只滚正文；250ms 无事件视为新手势，每手势至多切一篇）
+- [x] 单键捕获：展开/钉住态监听 `P/S/F/Esc/J/K/←/→`；修饰键（Cmd/Ctrl/Alt）与输入元素命中时全部放行，无输入冲突才生效
+- [x] 拖拽事件流断供保护：光标拖出窗口时 region:exit 触发强制结算（甩出即切篇），残余 drag/pointerup 以 endedRef 屏蔽（L 档左边距距窗口缘仅 ~24px，必现路径）
 
 #### 钉住与状态机补全
-- [ ] PINNED 态：折角点击/`P` 切换；副笔触平滑过渡为朱砂；GRACE_EXIT 对 PINNED 不生效
-- [ ] `Esc` 层级链：聚焦模式 → 退聚焦（P5 接入）→ 取消钉住 → 立即收起
+- [x] PINNED 态：折角点击/`P` 切换；副笔触平滑过渡为朱砂（同 seed 双帧 220ms crossfade）；GRACE_EXIT 对 PINNED 不生效
+- [x] `Esc` 层级链：聚焦模式 → 退聚焦（P5 接入）→ 取消钉住 → 立即收起（PINNED/EXPANDED/GRACE_EXIT 均 collapse）
+- [x] 拖拽与状态机互锁：拖拽中抑制 exit 收起与蓄力；缓冲期内按下把手视为复活；点按微点不进入拖拽模式（不破坏悬停蓄力时序）
 
 #### 收藏与进度
-- [ ] `S` 收藏切换 + 手绘朱砂「藏書」印章动效（闪现淡出）
-- [ ] scroll 监听 debounce ~150ms → `save_scroll_progress`；展开时恢复 `scroll_top_px`
-- [ ] `saved_content_hash` 与 `works.content_hash` 不匹配 → 安全重置进度
-- [ ] 滚动触底判定 `read_completed`
-- [ ] 微点拖拽：沿边缘上下拖拽 → 百分比位置持久化（`tauri-plugin-store`）；左右贴边切换时展开原点镜像（left/right center）
+- [x] `S` 收藏切换 + 手绘朱砂「藏書」印章动效（左上角闪现 0.9s 盖章后淡出；失败回滚乐观更新）
+- [x] scroll 监听 debounce ~150ms → `save_scroll_progress`；展开时恢复 `scroll_top_px`（启动预取 5 篇状态 + fetch 后补恢复双保险；切篇/收起冲刷 debounce）
+- [x] `saved_content_hash` 与 `works.content_hash` 不匹配 → 安全重置进度（前端恢复时校验；Rust 迁移侧已有同规则）
+- [x] 滚动触底判定 `read_completed`（仅触底时传 true，Rust MAX 粘滞，回滚重读不撤销）
+- [x] 微点拖拽：沿边缘上下拖拽（rAF 合并增量 nudge）→ 百分比位置持久化（`tauri-plugin-store` dot-anchor.json）；左右贴边切换（水平拖 >44px）时展开原点镜像（left/right center），卡片/热区/clip-path 全链路镜像
 
 #### Testing
 - [ ] 手势矩阵：正文拖拽选字绝不误切篇、不私自改写剪贴板（选字后 Cmd+C 内容比对）；边距拖拽、双指横滑、快捷键切篇全部顺畅
-- [ ] 重启 App：收藏、滚动位置、微点位置全部保留
+- [ ] 重启 App：收藏、滚动位置、微点位置全部保留；左缘停靠重启后镜像正确
 
 ### Definition of Done
-- DESIGN §7「手势零冲突」「状态与闭环」两组条目全过
+*代码已就绪，以下为人工验证清单（2026-11-09 会话结束状态）：*
+- [ ] DESIGN §7「手势零冲突」「状态与闭环」两组条目全过
 - [ ] `git commit -m "Phase 4 complete: 手势/钉住/收藏/进度持久化"`
 
 ---

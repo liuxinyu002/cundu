@@ -1,48 +1,43 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { debug } from "@tauri-apps/plugin-log";
-import type { Work } from "../types/work";
 import { useLibrary } from "./useLibrary";
+import {
+  BUFFER_PX,
+  ENVELOPE,
+  endCardRect,
+  estimateCardRect,
+  hotzoneRect,
+  type Edge,
+  type Rect,
+} from "../lib/dock";
 
 /*
  * 核心状态机（DESIGN §2.1）：
  *   IDLE_DOT → CHARGING → EXPANDED ↔ GRACE_EXIT → IDLE_DOT
- * （PINNED 状态 Phase 4 加入。）
+ *                         EXPANDED ⇄ PINNED（Phase 4：折角/P 键切换）
  *
  * 区域与鼠标穿透由 Rust 侧统一裁决：前端仅在本文件中调用 set_region 同步
  * 「当前可交互矩形」（窗口相对逻辑坐标），Rust 全局鼠标监听在进出矩形时
  * 翻转 set_ignore_cursor_events 并回发 region:enter / region:exit 事件。
  */
 
-export type Phase = "IDLE_DOT" | "CHARGING" | "EXPANDED" | "GRACE_EXIT";
+export type Phase = "IDLE_DOT" | "CHARGING" | "EXPANDED" | "GRACE_EXIT" | "PINNED";
 export type RegionKind = "hotzone" | "card";
-
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type { Edge, Rect };
 
 /** DESIGN §2.2 核心时间参数 */
 export const CHARGE_MS = 180;
 export const GRACE_MS = 250;
 
-/** 包络与热区常量（窗口相对，CSS px）；2026-11-09 排印调参 420→440（与 panel.rs/tauri.conf 同步） */
-export const ENVELOPE = { width: 440, height: 480 };
-/** IDLE 态唯一可交互区：右缘 20×44 热区（视觉微点居中） */
-export const HOTZONE: Rect = {
-  x: ENVELOPE.width - 20,
-  y: ENVELOPE.height / 2 - 22,
-  width: 20,
-  height: 44,
-};
-/** 离场安全缓冲带 */
-export const BUFFER_PX = 16;
+// 停靠几何常量与镜像矩形计算上移至 lib/dock.ts（Phase 4 左右镜像），此处转出维持兼容
+export { BUFFER_PX, ENVELOPE, hotzoneRect };
 
 let chargeTimer: ReturnType<typeof setTimeout> | null = null;
 let graceTimer: ReturnType<typeof setTimeout> | null = null;
 let velocityGate: (() => boolean) | null = null;
+/** 拖拽强制结算回调（卡片拖拽中光标越出窗口时由 region:exit 触发） */
+let forceDragEnd: (() => void) | null = null;
 /** 最近一次实测/预估的卡片原始矩形（expandRegionForBubble 并集基底） */
 let lastCardRect: Rect | null = null;
 
@@ -57,64 +52,20 @@ function clearTimers() {
   }
 }
 
-function inflate(rect: Rect, by: number): Rect {
-  return {
-    x: rect.x - by,
-    y: rect.y - by,
-    width: rect.width + by * 2,
-    height: rect.height + by * 2,
-  };
-}
-
-/** 展开动画前预估卡片区域（渲染后由 ReadingCard 实测覆盖） */
-function estimateCardRect(work: Work): Rect {
-  const lines = work.paragraphs.length;
-  const estH = Math.min(
-    440,
-    Math.max(140, lines * 26 + 24 /* meta */ + 32 /* padding */),
-  );
-  const cardW = work._computed.target_width_px;
-  const card: Rect = {
-    x: ENVELOPE.width - BUFFER_PX - cardW,
-    y: ENVELOPE.height / 2 - estH / 2,
-    width: cardW,
-    height: estH,
-  };
-  return clampToEnvelope(inflate(card, BUFFER_PX));
-}
-
-/** 队尾结束语页的预估卡片（固定小卡；与作品预估一致经 inflate+clamp ——
- * 否则裸矩形右缘 404 盖不住微点（x≈405~415），展开即被判 exit、闪现即收） */
-const END_CARD: Rect = clampToEnvelope(
-  inflate(
-    {
-      x: ENVELOPE.width - BUFFER_PX - 240,
-      y: ENVELOPE.height / 2 - 70,
-      width: 240,
-      height: 110,
-    },
-    BUFFER_PX,
-  ),
-);
-
-function clampToEnvelope(rect: Rect): Rect {
-  const x = Math.max(0, Math.min(rect.x, ENVELOPE.width - 1));
-  const y = Math.max(0, rect.y);
-  const width = Math.min(rect.width, ENVELOPE.width - x);
-  const height = Math.min(rect.height, ENVELOPE.height - y);
-  return { x, y, width, height };
-}
-
 function pushRegion(kind: RegionKind, rect: Rect) {
   invoke("set_region", { kind, rect }).catch((e) => console.error(e));
 }
 
 interface ReaderMachine {
   phase: Phase;
+  /** 微点停靠边（FR-01 镜像）：默认右缘，启动时从持久化锚点校正 */
+  edge: Edge;
   /** 队列游标：0..works.length；等于 works.length 时为队尾结束语页 */
   queueIndex: number;
   /** 蓄力被速度过滤拒绝后，必须先离开热区才能再次蓄力 */
   rejected: boolean;
+  /** 拖拽进行中（卡片切篇拖拽 / 微点位置拖拽）：抑制收起与蓄力，可交互区临时扩为全包络 */
+  dragging: boolean;
   enterRegion: (kind: RegionKind) => void;
   exitRegion: (kind: RegionKind) => void;
   expand: () => void;
@@ -127,19 +78,29 @@ interface ReaderMachine {
    * 传 null 恢复纯卡片区域（气泡关闭）。否则鼠标移上气泡会触发 exit→收起。 */
   expandRegionForBubble: (bubbleRect: Rect | null) => void;
   registerVelocityGate: (gate: (() => boolean) | null) => void;
-  /** 键盘切篇（←/→/J/K）；手势切篇 P4 接入，共用本入口 */
+  /** 键盘/手势切篇（←/→/J/K + 拖拽横甩） */
   queueNext: () => void;
   queuePrev: () => void;
+  /** 折角点击 / P 键：EXPANDED ⇄ PINNED */
+  togglePin: () => void;
+  /** 微点停靠边切换（Rust 侧持久化并移动窗口，前端镜像布局） */
+  setEdge: (edge: Edge) => void;
+  /** 拖拽生命周期：置 true 时区域扩为全包络并抑制 exit 收起/蓄力；
+   *  onForceEnd：拖拽中光标越出窗口（拖拽事件流断供）时的强制结算回调 */
+  setDragging: (on: boolean, onForceEnd?: () => void) => void;
 }
 
 export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   phase: "IDLE_DOT",
+  edge: "right",
   queueIndex: 0,
   rejected: false,
+  dragging: false,
 
   enterRegion: (kind) => {
-    const { phase, rejected, queueIndex } = get();
+    const { phase, rejected, queueIndex, dragging } = get();
     debug(`[machine] enter(${kind}) phase=${phase} qi=${queueIndex} rej=${rejected}`);
+    if (dragging) return; // 拖拽期间区域临时全包络，进出事件不驱动状态机
     if (kind === "hotzone") {
       if (phase !== "IDLE_DOT" || rejected) return;
       set({ phase: "CHARGING" });
@@ -159,11 +120,12 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
         }
         set({ phase: "EXPANDED" });
       }
+      // PINNED：重入仅恢复鼠标交互，状态不变
     }
   },
 
   exitRegion: (kind) => {
-    const { phase, queueIndex } = get();
+    const { phase, queueIndex, dragging } = get();
     debug(`[machine] exit(${kind}) phase=${phase} qi=${queueIndex}`);
     if (kind === "hotzone") {
       if (phase === "CHARGING") {
@@ -174,6 +136,15 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
         set({ phase: "IDLE_DOT", rejected: true });
       }
     } else if (kind === "card") {
+      // 拖拽跟手中光标越出窗口：webview 事件流断供（pointerup 收不到），
+      // 借 Rust 全局 LeftMouseDragged 监听仍在评估的机会，强制结算拖拽（甩出即切篇）
+      if (dragging) {
+        const f = forceDragEnd;
+        forceDragEnd = null;
+        f?.();
+        return;
+      }
+      // GRACE_EXIT 仅从 EXPANDED 进入；PINNED 驻留不受离场缓冲影响（FR-05）
       if (phase === "EXPANDED") {
         set({ phase: "GRACE_EXIT" });
         graceTimer = setTimeout(() => {
@@ -185,8 +156,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   },
 
   expand: () => {
-    const { phase, queueIndex } = get();
-    if (phase === "EXPANDED") return;
+    const { phase, queueIndex, edge } = get();
+    if (phase === "EXPANDED" || phase === "PINNED") return;
     chargeTimer = null;
     const works = useLibrary.getState().works;
     if (works.length === 0) {
@@ -198,8 +169,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     // 避免光标从热区移向卡片的瞬间被误判离开区域。
     const rect =
       queueIndex >= works.length
-        ? END_CARD
-        : estimateCardRect(works[queueIndex]);
+        ? endCardRect(edge)
+        : estimateCardRect(works[queueIndex], edge);
     lastCardRect = rect;
     pushRegion("card", rect);
     // 未读主推荐：展开即阅（P2 语义），Rust 侧落库
@@ -210,7 +181,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   collapse: () => {
     clearTimers();
     set({ phase: "IDLE_DOT", rejected: false });
-    pushRegion("hotzone", HOTZONE);
+    pushRegion("hotzone", hotzoneRect(get().edge));
   },
 
   rejectCharge: () => {
@@ -223,14 +194,14 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
 
   refreshCardRect: (rect) => {
     const { phase } = get();
-    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT") return;
+    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT" && phase !== "PINNED") return;
     lastCardRect = rect;
     pushRegion("card", clampToEnvelope(inflate(rect, BUFFER_PX)));
   },
 
   expandRegionForBubble: (bubbleRect) => {
     const { phase } = get();
-    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT") return;
+    if (phase !== "EXPANDED" && phase !== "GRACE_EXIT" && phase !== "PINNED") return;
     if (!bubbleRect) {
       // 气泡关闭：恢复纯卡片区域（同 kind 替换不裁决，下一次 mousemove 重评）
       if (lastCardRect) pushRegion("card", clampToEnvelope(inflate(lastCardRect, BUFFER_PX)));
@@ -249,10 +220,10 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   },
 
   queueNext: () => {
-    const { phase, queueIndex } = get();
-    if (phase !== "EXPANDED") {
+    const { phase, queueIndex, edge } = get();
+    if (phase !== "EXPANDED" && phase !== "PINNED") {
       debug(`[machine] next SKIP phase=${phase} qi=${queueIndex}`);
-      return; // 手势/键切篇限展开态（P4 扩 GRACE_EXIT）
+      return; // 手势/键切篇限展开/钉住态
     }
     const works = useLibrary.getState().works;
     if (queueIndex >= works.length) return; // 已在队尾结束语页
@@ -260,14 +231,14 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     const next = queueIndex + 1;
     set({ queueIndex: next });
     const rect =
-      next >= works.length ? END_CARD : estimateCardRect(works[next]);
+      next >= works.length ? endCardRect(edge) : estimateCardRect(works[next], edge);
     lastCardRect = rect;
     pushRegion("card", rect);
   },
 
   queuePrev: () => {
-    const { phase, queueIndex } = get();
-    if (phase !== "EXPANDED") {
+    const { phase, queueIndex, edge } = get();
+    if (phase !== "EXPANDED" && phase !== "PINNED") {
       debug(`[machine] prev SKIP phase=${phase} qi=${queueIndex}`);
       return;
     }
@@ -276,11 +247,85 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     const prev = Math.min(queueIndex - 1, works.length - 1);
     debug(`[machine] prev ${queueIndex}->${prev} works=${works.length}`);
     set({ queueIndex: prev });
-    const rect = estimateCardRect(works[prev]);
+    const rect = estimateCardRect(works[prev], edge);
     lastCardRect = rect;
     pushRegion("card", rect);
   },
+
+  togglePin: () => {
+    const { phase } = get();
+    if (phase === "EXPANDED") {
+      debug("[machine] pin");
+      set({ phase: "PINNED" });
+    } else if (phase === "PINNED") {
+      debug("[machine] unpin");
+      set({ phase: "EXPANDED" });
+      // 解钉后光标若不在卡片上，等待 Rust 下一次 evaluate 触发 GRACE_EXIT
+    }
+  },
+
+  setEdge: (edge) => {
+    if (get().edge === edge) return;
+    debug(`[machine] edge=${edge}`);
+    set({ edge });
+    // IDLE 态热区随停靠边镜像（启动左缘校正 / 拖拽换边）
+    if (get().phase === "IDLE_DOT") pushRegion("hotzone", hotzoneRect(edge));
+  },
+
+  setDragging: (on, onForceEnd) => {
+    if (get().dragging === on) return;
+    if (on) {
+      forceDragEnd = onForceEnd ?? null;
+      // 按住即进入拖拽模式：取消进行中的蓄力（微点/边距把手长按）；
+      // 缓冲期内按下视为复活（同 enterRegion(card) 语义），防 250ms 定时器中途收起
+      if (chargeTimer !== null) {
+        clearTimeout(chargeTimer);
+        chargeTimer = null;
+        set({ phase: "IDLE_DOT" });
+      }
+      const { phase } = get();
+      if (phase === "GRACE_EXIT" && graceTimer !== null) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+        set({ phase: "EXPANDED" });
+      }
+      set({ dragging: true });
+      // 全包络：拖拽跟手中光标越出卡片+缓冲带也不丢事件、不触发收起
+      pushRegion("card", { x: 0, y: 0, width: ENVELOPE.width, height: ENVELOPE.height });
+      return;
+    }
+    set({ dragging: false });
+    forceDragEnd = null;
+    // 拖拽结束：按当前状态恢复常驻区域
+    const { phase, edge, queueIndex } = get();
+    if (phase === "IDLE_DOT") {
+      pushRegion("hotzone", hotzoneRect(edge));
+      return;
+    }
+    const works = useLibrary.getState().works;
+    const rect =
+      queueIndex >= works.length ? endCardRect(edge) : estimateCardRect(works[queueIndex], edge);
+    lastCardRect = rect;
+    pushRegion("card", clampToEnvelope(inflate(rect, BUFFER_PX)));
+  },
 }));
+
+function clampToEnvelope(rect: Rect): Rect {
+  const x = Math.max(0, Math.min(rect.x, ENVELOPE.width - 1));
+  const y = Math.max(0, rect.y);
+  const width = Math.min(rect.width, ENVELOPE.width - x);
+  const height = Math.min(rect.height, ENVELOPE.height - y);
+  return { x, y, width, height };
+}
+
+function inflate(rect: Rect, by: number): Rect {
+  return {
+    x: rect.x - by,
+    y: rect.y - by,
+    width: rect.width + by * 2,
+    height: rect.height + by * 2,
+  };
+}
 
 /** App 挂载时调用：订阅 Rust 侧区域进出事件（唯一权威来源） */
 export async function initRegionEvents(): Promise<() => void> {

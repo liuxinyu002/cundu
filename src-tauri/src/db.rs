@@ -7,6 +7,7 @@
  * - 每日队列：date_key 确定性种子抽样，主推荐 poem→prose→story 自然日循环，
  *   近 14 日不重复（池不足时放宽，见 build_queue）
  * - IPC 4 命令：get_today_queue / get_work / get_work_state / mark_main_pick_viewed
+ * - IPC +2 命令（Phase 4）：set_favorite / save_scroll_progress（user_work_state 启用写入）
  */
 use std::sync::Mutex;
 
@@ -532,6 +533,86 @@ pub fn mark_main_pick_viewed(lib: State<Library>, date_key: String) -> Result<()
     Ok(())
 }
 
+/* ---------------- Phase 4：收藏与进度持久化 ---------------- */
+
+fn require_work(conn: &Connection, work_id: &str) -> Result<(), String> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM works WHERE id = ?1",
+            params![work_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if exists == 0 {
+        return Err(format!("unknown work {work_id}"));
+    }
+    Ok(())
+}
+
+/// 收藏切换（FR-06）：upsert is_favorite；favorited_at 仅在收藏态写入
+pub(crate) fn db_set_favorite(
+    conn: &Connection,
+    work_id: &str,
+    favorite: bool,
+) -> Result<bool, String> {
+    require_work(conn, work_id)?;
+    conn.execute(
+        "INSERT INTO user_work_state (work_id, is_favorite, favorited_at)
+         VALUES (?1, ?2, CASE WHEN ?2 != 0 THEN datetime('now','localtime') ELSE NULL END)
+         ON CONFLICT(work_id) DO UPDATE SET
+            is_favorite = excluded.is_favorite,
+            favorited_at = excluded.favorited_at",
+        params![work_id, favorite as i64],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(favorite)
+}
+
+#[tauri::command]
+pub fn set_favorite(
+    lib: State<Library>,
+    work_id: String,
+    favorite: bool,
+) -> Result<bool, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_set_favorite(&conn, &work_id, favorite)
+}
+
+/// 滚动进度保存（FR-06）：前端 debounce ~150ms 调用。read_completed 触底时传
+/// Some(true)，SQL 取 MAX 保证粘滞（回滚重读不撤销完成态）；saved_content_hash
+/// 同步写入当前 works.content_hash，版本升级不匹配时由迁移安全重置滚动偏移。
+pub(crate) fn db_save_scroll_progress(
+    conn: &Connection,
+    work_id: &str,
+    scroll_top_px: f64,
+    read_completed: Option<bool>,
+) -> Result<(), String> {
+    require_work(conn, work_id)?;
+    conn.execute(
+        "INSERT INTO user_work_state (work_id, scroll_top_px, read_completed, last_opened_at, saved_content_hash)
+         VALUES (?1, ?2, ?3, datetime('now','localtime'), (SELECT content_hash FROM works WHERE id = ?1))
+         ON CONFLICT(work_id) DO UPDATE SET
+            scroll_top_px = excluded.scroll_top_px,
+            read_completed = MAX(user_work_state.read_completed, excluded.read_completed),
+            last_opened_at = excluded.last_opened_at,
+            saved_content_hash = excluded.saved_content_hash",
+        params![work_id, scroll_top_px.max(0.0), read_completed.unwrap_or(false) as i64],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_scroll_progress(
+    lib: State<Library>,
+    work_id: String,
+    scroll_top_px: f64,
+    read_completed: Option<bool>,
+) -> Result<(), String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_save_scroll_progress(&conn, &work_id, scroll_top_px, read_completed)
+}
+
 /* ---------------- 单测：队列轮换 / 体裁均衡 / 近 14 日不重复 ----------------
  * 以随包分发库（dev 构建期路径）为准，注入连续 date_key 模拟 3 天与 12 天，
  * 不触碰真实系统时钟。 */
@@ -544,7 +625,7 @@ mod tests {
 
     fn test_conn() -> Connection {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/resources/corner_read.db");
-        let mut conn = Connection::open_in_memory().expect("open memory db");
+        let conn = Connection::open_in_memory().expect("open memory db");
         // 载入真实随包库内容（works 表足够）
         let src = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .expect("open bundled db");
@@ -700,5 +781,123 @@ mod tests {
             let days = days_from_civil(y, m, d);
             assert_eq!(civil_from_days(days), (y, m as u32, d as u32));
         }
+    }
+
+    /* ---------------- Phase 4：收藏 / 进度持久化 ---------------- */
+
+    fn state_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE works (id TEXT PRIMARY KEY, content_hash TEXT NOT NULL);
+             CREATE TABLE user_work_state (
+                 work_id TEXT PRIMARY KEY REFERENCES works(id),
+                 is_favorite INTEGER NOT NULL DEFAULT 0,
+                 favorited_at DATETIME,
+                 scroll_top_px REAL NOT NULL DEFAULT 0,
+                 read_completed INTEGER NOT NULL DEFAULT 0,
+                 last_opened_at DATETIME,
+                 saved_content_hash TEXT
+             );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO works (id, content_hash) VALUES ('w1', 'h1'), ('w2', 'h2')",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn state_row(conn: &Connection, id: &str) -> (i64, f64, i64, Option<String>) {
+        conn.query_row(
+            "SELECT is_favorite, scroll_top_px, read_completed, saved_content_hash
+             FROM user_work_state WHERE work_id = ?1",
+            params![id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn favorite_toggles_and_persists() {
+        let conn = state_conn();
+        assert!(db_set_favorite(&conn, "w1", true).unwrap());
+        assert_eq!(state_row(&conn, "w1").0, 1);
+        let fav_at: Option<String> = conn
+            .query_row(
+                "SELECT favorited_at FROM user_work_state WHERE work_id = 'w1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(fav_at.is_some(), "收藏时刻应写入 favorited_at");
+        assert!(!db_set_favorite(&conn, "w1", false).unwrap());
+        let (fav, _, _, _) = state_row(&conn, "w1");
+        assert_eq!(fav, 0);
+        let fav_at: Option<String> = conn
+            .query_row(
+                "SELECT favorited_at FROM user_work_state WHERE work_id = 'w1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(fav_at.is_none(), "取消收藏应清除 favorited_at");
+    }
+
+    #[test]
+    fn favorite_unknown_work_rejected() {
+        let conn = state_conn();
+        assert!(db_set_favorite(&conn, "nope", true).is_err());
+    }
+
+    #[test]
+    fn scroll_progress_saves_hash_and_position() {
+        let conn = state_conn();
+        db_save_scroll_progress(&conn, "w1", 120.0, None).unwrap();
+        let (_, top, done, hash) = state_row(&conn, "w1");
+        assert_eq!(top, 120.0);
+        assert_eq!(done, 0);
+        assert_eq!(hash.as_deref(), Some("h1"), "saved_content_hash 应同步当前底本");
+        // last_opened_at 写入
+        let opened: Option<String> = conn
+            .query_row(
+                "SELECT last_opened_at FROM user_work_state WHERE work_id = 'w1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(opened.is_some());
+    }
+
+    #[test]
+    fn read_completed_is_sticky() {
+        let conn = state_conn();
+        db_save_scroll_progress(&conn, "w1", 400.0, Some(true)).unwrap();
+        assert_eq!(state_row(&conn, "w1").2, 1);
+        // 回滚重读：完成态不被撤销
+        db_save_scroll_progress(&conn, "w1", 10.0, None).unwrap();
+        let (_, top, done, _) = state_row(&conn, "w1");
+        assert_eq!(top, 10.0);
+        assert_eq!(done, 1, "read_completed 粘滞（MAX）");
+    }
+
+    #[test]
+    fn scroll_progress_negative_clamped() {
+        let conn = state_conn();
+        db_save_scroll_progress(&conn, "w2", -5.0, None).unwrap();
+        assert_eq!(state_row(&conn, "w2").1, 0.0);
+    }
+
+    #[test]
+    fn scroll_progress_unknown_work_rejected() {
+        let conn = state_conn();
+        assert!(db_save_scroll_progress(&conn, "nope", 1.0, None).is_err());
     }
 }

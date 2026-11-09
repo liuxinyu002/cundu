@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { debug } from "@tauri-apps/plugin-log";
 import { InkProvider } from "@/lib/ink/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -34,6 +35,16 @@ export default function App() {
   // 每日队列加载（Phase 2：数据全部经 IPC，无本地 seed）
   useEffect(() => {
     useLibrary.getState().loadQueue();
+  }, []);
+
+  // 微点停靠锚点校正（Phase 4 FR-01）：启动时读持久化锚点，左缘则镜像布局；
+  // setEdge 在 IDLE 态会同步推送镜像热区到 Rust（修正 Rust 侧右缘默认区域）
+  useEffect(() => {
+    invoke<{ edge: "left" | "right"; y_ratio: number }>("get_dot_anchor")
+      .then((a) => {
+        useReaderMachine.getState().setEdge(a.edge === "left" ? "left" : "right");
+      })
+      .catch((e) => console.error("get_dot_anchor failed:", e));
   }, []);
 
   useEffect(() => {
@@ -78,31 +89,82 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const favoriteCurrent = () => {
+      const m = useReaderMachine.getState();
+      const w = useLibrary.getState().works[m.queueIndex];
+      if (!w) return; // 队尾结束语页无作品可收藏
+      useLibrary.getState().toggleFavorite(w.id);
+    };
     const onKey = (e: KeyboardEvent) => {
-      const { phase, collapse, queueNext, queuePrev } = useReaderMachine.getState();
+      const m = useReaderMachine.getState();
+      // 不劫持系统/应用组合键（Cmd+C 复制等）；输入冲突守卫（无输入冲突时才生效）
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select") || t.isContentEditable)) return;
       if (e.key === "Escape") {
-        // Phase 1：EXPANDED/GRACE_EXIT 下立即收起（钉住/聚焦 P4/P5 接入）
-        if (phase === "EXPANDED" || phase === "GRACE_EXIT") collapse();
-        debug(`[key-capture] Escape phase:${phase}`);
+        // Esc 层级链（DESIGN §4.2）：聚焦模式 → 退聚焦（P5 接入）→ 取消钉住 → 立即收起
+        if (m.phase === "PINNED" || m.phase === "EXPANDED" || m.phase === "GRACE_EXIT") m.collapse();
+        debug(`[key-capture] Escape phase:${m.phase}`);
         return;
       }
-      // 队列切换：←/→（手势切篇 P4）
-      if (phase === "EXPANDED" && e.key === "ArrowRight") {
-        queueNext();
-        return;
-      }
-      if (phase === "EXPANDED" && e.key === "ArrowLeft") {
-        queuePrev();
-        return;
-      }
-      // 单键捕获可靠性验证（PRD §6.2 验证项 2）——P4 接入 P/S/F 真实语义
+      // 单键捕获仅在展开/钉住态（点击后面板成键窗，P1 验证结论）
+      if (m.phase !== "EXPANDED" && m.phase !== "PINNED") return;
       const key = e.key.toLowerCase();
-      if (["p", "s", "f"].includes(key)) {
-        debug(`[key-capture] ${e.key} phase:${phase}`);
+      // 队列切换：→/J 下一篇，←/K 上一篇
+      if (e.key === "ArrowRight" || key === "j") {
+        m.queueNext();
+        return;
+      }
+      if (e.key === "ArrowLeft" || key === "k") {
+        m.queuePrev();
+        return;
+      }
+      if (key === "p") {
+        m.togglePin();
+        debug(`[key-capture] P phase:${m.phase}->...`);
+        return;
+      }
+      if (key === "s") {
+        favoriteCurrent();
+        debug(`[key-capture] S qi:${m.queueIndex}`);
+        return;
+      }
+      if (key === "f") {
+        // 聚焦遮罩（FR-08）：P5 接入
+        debug(`[key-capture] F phase:${m.phase}（聚焦 P5 接入）`);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // 触控板双指横滑切篇（FR-04）：wheel deltaX 位移累计 > 55px 且横向主导；
+  // 垂直滚动（deltaY 主导）不拦截，正文照常滚动。macOS 自然滚动：双指左挥
+  // = deltaX 正 = 下一篇（与拖拽方向相反，与系统滚动语义一致）
+  useEffect(() => {
+    let accX = 0;
+    let lastT = 0;
+    let fired = false;
+    const onWheel = (e: WheelEvent) => {
+      const m = useReaderMachine.getState();
+      if (m.phase !== "EXPANDED" && m.phase !== "PINNED") return;
+      const now = performance.now();
+      if (now - lastT > 250) {
+        accX = 0; // 距上一事件超 250ms 视为新手势
+        fired = false;
+      }
+      lastT = now;
+      if (fired) return;
+      if (Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.4) return; // 垂直主导 → 只滚正文
+      accX += e.deltaX;
+      if (Math.abs(accX) > 55) {
+        fired = true; // 每手势至多切一篇，手势结束（250ms 无事件）后重新武装
+        if (accX > 0) m.queueNext();
+        else m.queuePrev();
+      }
+    };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => window.removeEventListener("wheel", onWheel);
   }, []);
 
   return (

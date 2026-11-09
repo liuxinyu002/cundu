@@ -9,6 +9,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(logging::plugin())
         .plugin(tauri_nspanel::init())
+        .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
             if let Ok(dir) = app.path().app_log_dir() {
                 logging::prune_archives(&dir);
@@ -24,6 +25,12 @@ pub fn run() {
             db::get_work,
             db::get_work_state,
             db::mark_main_pick_viewed,
+            db::set_favorite,
+            db::save_scroll_progress,
+            panel::get_dot_anchor,
+            panel::set_dot_anchor,
+            panel::nudge_dot,
+            panel::commit_dot_position,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
