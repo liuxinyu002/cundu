@@ -2,7 +2,7 @@
  * panel.rs — NSPanel 窗口基座（Phase 1）
  *
  * 架构（PRD §5.2 双窗口配合之「单一固定包络」方案）：
- * - 固定 420×480 无边框透明非激活 NSPanel，右缘停靠、距顶 22% 屏高
+ * - 固定 440×480 无边框透明非激活 NSPanel，右缘停靠、距顶 22% 屏高
  * - IDLE 态仅右缘 20×44 热区可交互，其余区域 set_ignore_cursor_events 穿透；
  *   EXPANDED 态可交互区 = 卡片 + 16px 离场缓冲带（由前端 set_region 推送）
  * - 区域进出裁决由全局/本地 NSEvent 鼠标监听统一驱动（App 未激活时全局监听
@@ -33,8 +33,16 @@ use tauri_nspanel::objc2_foundation::NSNotificationName;
 pub const ENVELOPE_W: f64 = 440.0;
 pub const ENVELOPE_H: f64 = 480.0;
 
-/// IDLE 态唯一可交互热区：右缘 20×44（与前端 stores/useReaderMachine.HOTZONE 一致）
-const HOTZONE: [f64; 4] = [400.0, 218.0, 20.0, 44.0];
+/// IDLE 态唯一可交互热区：右缘 20×44（与前端 stores/useReaderMachine.HOTZONE 一致；
+/// 从包络常量推导，防止包络变更时两处漂移——2026-11-09 包络 420→440 时曾因此漏改）
+const HOTZONE_W: f64 = 20.0;
+const HOTZONE_H: f64 = 44.0;
+const HOTZONE: [f64; 4] = [
+    ENVELOPE_W - HOTZONE_W,
+    ENVELOPE_H / 2.0 - HOTZONE_H / 2.0,
+    HOTZONE_W,
+    HOTZONE_H,
+];
 
 /// 默认停靠：距顶 22% 屏高（微点中心）
 const DOT_Y_RATIO: f64 = 0.22;
