@@ -328,6 +328,8 @@ const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work }>(function Meta
   );
 });
 
+import { computePairedRows } from "@/lib/typography";
+
 /** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏）→ postscript（暖纸底块） */
 function BodyArea({
   work,
@@ -341,6 +343,29 @@ function BodyArea({
   bodyInnerRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const stanzaBreaks = new Set(work.stanza_breaks ?? []);
+
+  // 联句同行（A-min）：仅 M 档五言/七言等长偶数段，守卫见 lib/typography.ts；
+  // 段落 span 原样保留，注疏锚定零影响，只是两句并排一行。
+  const pairedRows = computePairedRows({
+    category: work.category,
+    tier: work._computed.layout_tier,
+    paragraphs: work.paragraphs,
+    stanzaBreaks: work.stanza_breaks ?? [],
+    fontPx: spec.fontSize,
+    usableW: work._computed.target_width_px - spec.padX * 2 - 6,
+  });
+  // 诗类正文居中（DESIGN §3.2）：小序/尾评/清言/故事不在此列
+  const center = work.category === "poem";
+
+  const renderPara = (i: number) => (
+    <AnnotatedText
+      text={work.paragraphs[i]}
+      annotations={work.annotations}
+      target="body"
+      paragraphIndex={i}
+      seedBase={`${work.id}|b${i}`}
+    />
+  );
 
   const inner = (
     <div
@@ -356,25 +381,44 @@ function BodyArea({
       }}
     >
       {work.preface && <PrefaceBlock work={work} />}
-      {work.paragraphs.map((p, i) => (
-        <React.Fragment key={i}>
-          <p
-            style={{
-              margin: 0,
-              marginTop: i > 0 && stanzaBreaks.has(i - 1) ? 14 : undefined,
-            }}
-          >
-            <AnnotatedText
-              text={p}
-              annotations={work.annotations}
-              target="body"
-              paragraphIndex={i}
-              seedBase={`${work.id}|b${i}`}
-            />
-          </p>
-          {stanzaBreaks.has(i) && <StanzaStar seedBase={`${work.id}|star${i}`} />}
-        </React.Fragment>
-      ))}
+      {pairedRows
+        ? pairedRows.map(([a, b], ri) => (
+            <React.Fragment key={a}>
+              <p
+                style={{
+                  margin: 0,
+                  marginTop: ri > 0 && stanzaBreaks.has(a - 1) ? 14 : undefined,
+                  textAlign: center ? "center" : undefined,
+                }}
+              >
+                {renderPara(a)}
+                {/* 出句/对句间隔 0.75em（inline-block 占位，保基线） */}
+                <span aria-hidden="true" style={{ display: "inline-block", width: "0.75em" }} />
+                {renderPara(b)}
+              </p>
+              {stanzaBreaks.has(b) && <StanzaStar seedBase={`${work.id}|star${b}`} />}
+            </React.Fragment>
+          ))
+        : work.paragraphs.map((p, i) => (
+            <React.Fragment key={i}>
+              <p
+                style={{
+                  margin: 0,
+                  marginTop: i > 0 && stanzaBreaks.has(i - 1) ? 14 : undefined,
+                  textAlign: center ? "center" : undefined,
+                }}
+              >
+                <AnnotatedText
+                  text={p}
+                  annotations={work.annotations}
+                  target="body"
+                  paragraphIndex={i}
+                  seedBase={`${work.id}|b${i}`}
+                />
+              </p>
+              {stanzaBreaks.has(i) && <StanzaStar seedBase={`${work.id}|star${i}`} />}
+            </React.Fragment>
+          ))}
       {work.postscript && <PostscriptBlock work={work} />}
     </div>
   );
