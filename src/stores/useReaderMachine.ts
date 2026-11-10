@@ -182,7 +182,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
       queueIndex >= works.length
         ? endCardRect(edge)
         : estimateCardRect(works[queueIndex], edge);
-    lastCardRect = rect;
+    // estimate 已含缓冲带；lastCardRect 统一存【原始】矩形，转入时 deflate
+    lastCardRect = deflate(rect, BUFFER_PX);
     pushRegion("card", rect);
     // 未读主推荐：展开即阅（P2 语义），Rust 侧落库
     if (queueIndex === 0) useLibrary.getState().markMainViewed();
@@ -243,7 +244,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     set({ queueIndex: next });
     const rect =
       next >= works.length ? endCardRect(edge) : estimateCardRect(works[next], edge);
-    lastCardRect = rect;
+    lastCardRect = deflate(rect, BUFFER_PX);
     pushRegion("card", rect);
   },
 
@@ -259,7 +260,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     debug(`[machine] prev ${queueIndex}->${prev} works=${works.length}`);
     set({ queueIndex: prev });
     const rect = estimateCardRect(works[prev], edge);
-    lastCardRect = rect;
+    lastCardRect = deflate(rect, BUFFER_PX);
     pushRegion("card", rect);
   },
 
@@ -307,7 +308,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     }
     set({ dragging: false });
     forceDragEnd = null;
-    // 拖拽结束：按当前状态恢复常驻区域
+    // 拖拽结束：按当前状态恢复常驻区域。实测优先：零位移点击把手结束时
+    // 不再用估算覆盖已实测的矩形（点击后热区错位根因，2026-11-10）
     const { phase, edge, queueIndex } = get();
     if (phase === "IDLE_DOT") {
       pushRegion("hotzone", hotzoneRect(edge));
@@ -315,8 +317,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     }
     const works = useLibrary.getState().works;
     const rect =
-      queueIndex >= works.length ? endCardRect(edge) : estimateCardRect(works[queueIndex], edge);
-    lastCardRect = rect;
+      lastCardRect ??
+      (queueIndex >= works.length ? endCardRect(edge) : estimateCardRect(works[queueIndex], edge));
     pushRegion("card", clampToEnvelope(inflate(rect, BUFFER_PX)));
   },
 }));
@@ -335,6 +337,16 @@ function inflate(rect: Rect, by: number): Rect {
     y: rect.y - by,
     width: rect.width + by * 2,
     height: rect.height + by * 2,
+  };
+}
+
+/** estimateCardRect/endCardRect 返回值已含缓冲带；转原始矩形时收缩 */
+function deflate(rect: Rect, by: number): Rect {
+  return {
+    x: rect.x + by,
+    y: rect.y + by,
+    width: rect.width - by * 2,
+    height: rect.height - by * 2,
   };
 }
 

@@ -195,12 +195,35 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
     refreshCardRect({ x: r.x, y: r.y, width: r.width, height: r.height });
   };
 
-  // 首挂载兜底：高度壳 initial={false} 首帧不动画、onAnimationComplete 不触发，
-  // onNaturalHeight 不再直接 measure（见下），由这里量准
+  // 布局兜底（ResizeObserver）：根尺寸变化即实测推送，覆盖无动画路径——
+  // 完结页切换（无 WorkBody 上报）、滚动钳高变化、字体晚载、档位变化。
+  // 初始 observe 即回调一次，兼作首挂载兜底（高度壳 initial={false} 首帧
+  // 无动画、onAnimationComplete 不触发）；过渡中逐帧收敛到终值。
+  // 注：RO 只响应尺寸，换边（x 平移）仍依赖 setDragging(false) 的估算基线
   useEffect(() => {
-    measure();
+    const el = ref.current;
+    if (!el) return;
+    let raf = 0;
+    const ro = new ResizeObserver(() => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        measure();
+      });
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 完结页无 WorkBody 上报自然高：清上一篇遗留钳高，壳回 auto，
+  // 尺寸变化由上方 RO 实测推送（完结页热区错位根因 2026-11-10）
+  useEffect(() => {
+    if (isEnd) setContentH(null);
+  }, [isEnd]);
 
   const cardW = isEnd ? 240 : (work?._computed.target_width_px ?? 340);
   const contentKey = isEnd ? "__end__" : (work?.id ?? "__none__");
