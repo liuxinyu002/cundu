@@ -54,12 +54,17 @@ export function EdgeDot() {
   const lastInward = useRef(0);
   const [pullArmed, setPullArmed] = useState(false);
 
-  const flushDy = () => {
+  /** 返回 invoke promise：释放链路先等最终 nudge 入主线程队列再 commit，
+   *  保证 commit 读到的帧含最后一段增量（主队列 FIFO） */
+  const flushDy = (): Promise<void> => {
     if (pendingDy.current !== 0) {
       const dy = pendingDy.current;
       pendingDy.current = 0;
-      invoke("nudge_dot", { dyPx: dy }).catch((e) => console.error("nudge_dot failed:", e));
+      return invoke("nudge_dot", { dyPx: dy })
+        .then(() => undefined)
+        .catch((e) => console.error("nudge_dot failed:", e));
     }
+    return Promise.resolve();
   };
 
   /** 释放/强制结算：冲刷增量 + 持久化百分比位置 + 恢复状态机与光标。
@@ -82,9 +87,10 @@ export function EdgeDot() {
     lastInward.current = 0;
     setPullArmed(false);
     const next = armed ? (edge === "left" ? "right" : "left") : null;
-    // 先 commit 再换边：commit 从当前帧反算 y（不动窗口）并刷新锚点，
-    // 否则 set_dot_anchor 会用陈旧 y_ratio（启动值）重摆窗口——拖拽高度丢失
-    invoke<AnchorDto>("commit_dot_position")
+    // 先冲刷最终增量、再 commit、最后换边：commit 从当前帧反算 y（不动窗口）
+    // 并回写内存锚点，set_dot_anchor 读到的才是新鲜 y —— 换边保持原高度
+    flushDy()
+      .then(() => invoke<AnchorDto>("commit_dot_position"))
       .then((a) => {
         useReaderMachine.getState().setEdge(a.edge);
         return next

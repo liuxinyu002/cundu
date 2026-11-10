@@ -537,6 +537,9 @@ pub fn commit_dot_position(app: AppHandle<Wry>) -> Result<AnchorDto, String> {
         let center_y = frame.origin.y + frame.size.height / 2.0;
         let mut a = *state.anchor.lock().unwrap();
         a.y_ratio = (center_y / screen_h).clamp(0.02, 0.98);
+        // 回写内存锚点：换边等后续命令读 current_anchor 时拿到的才是新鲜值。
+        // 只持久化不回写 → set_dot_anchor 用陈旧 y 重摆窗口，拖拽高度丢失
+        *state.anchor.lock().unwrap() = a;
         send(Ok(a));
     });
     let anchor = rx
