@@ -133,7 +133,13 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
           clearTimeout(chargeTimer);
           chargeTimer = null;
         }
-        set({ phase: "IDLE_DOT", rejected: true });
+        set({ phase: "IDLE_DOT" });
+      } else if (phase === "IDLE_DOT" && get().rejected) {
+        // 离开热区即解除蓄力拒绝（P1 文档语义：被拒后先离开才能再次蓄力）。
+        // 修复：原实现 rejected 仅在 collapse() 复位，而 collapse 依赖展开、
+        // 展开又依赖蓄力 —— 一次拒绝/中断后 hover 永久死锁（P1 遗留，
+        // 微点拖拽后的纵向手部动作高频触发，2026-11-09 实测）
+        set({ rejected: false });
       }
     } else if (kind === "card") {
       // 拖拽跟手中光标越出窗口：webview 事件流断供（pointerup 收不到），
