@@ -57,42 +57,6 @@ export const cardFrameRecipe = defineRecipe<CardFrameParams>({
   },
 });
 
-/** 右上折角（Dog-Ear，24×24）：pinned 时纸角翻起染朱砂 */
-export interface DogEarParams {
-  pinned?: boolean;
-}
-
-export const dogEarRecipe = defineRecipe<DogEarParams>({
-  id: "cundu-dog-ear",
-  kind: "dog-ear",
-  layers: ["rest"],
-  pad: 4,
-  draw(ink, { w, h }, p) {
-    const r = ink.next("dogear");
-    ink.layer("rest", () => {
-      if (p.pinned) {
-        // 翻起态：实心朱砂三角 + 折痕线
-        ink.poly("wash", [[0.5, 1], [w - 1, h - 1], [0.5, h - 1]], "red", 0.16);
-        line(ink, w - 1.2, 1.2, 1.4, h - 1.2, {
-          pen: "redfelt",
-          opts: { width: 1.05, end: "flick", wobble: 0.3 },
-        });
-        line(ink, 1.2, h - 1.4, 1.2, 1.2, {
-          pen: "redfelt.fine",
-          opts: { width: 1, start: "soft", wobble: 0.4 },
-        });
-      } else {
-        // 未钉：隐形折角只留极淡折痕（hover 由 P4 接入）
-        line(ink, w - 1, 1.4, 1.6, h - 1.2, {
-          pen: "pencil.fine",
-          opts: { width: 0.85, alpha: 0.5, start: "soft", end: "soft" },
-        });
-      }
-      r.gauss(0, 0.2); // 保持 rng 消费稳定（同 seed 同输出）
-    });
-  },
-});
-
 /** 元信息下手绘分割线：一条带弧度的手绘细墨线 */
 export const metaDividerRecipe = defineRecipe({
   id: "cundu-meta-divider",
@@ -213,7 +177,6 @@ export const bubbleFrameRecipe = defineRecipe({
 /* 供 Determinism 快照测试枚举 */
 export const CUNDU_RECIPES = {
   cardFrameRecipe,
-  dogEarRecipe,
   metaDividerRecipe,
   annotUnderlineRecipe,
   stanzaStarRecipe,

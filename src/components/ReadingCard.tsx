@@ -27,9 +27,9 @@ import { AnimatePresence, animate, motion, useMotionValue, usePresence } from "m
 import { useDrag } from "@use-gesture/react";
 import { useInk } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Sticker } from "@/components/ui/Sticker";
 import {
   cardFrameRecipe,
-  dogEarRecipe,
   metaDividerRecipe,
   sealStampRecipe,
   stanzaStarRecipe,
@@ -491,10 +491,10 @@ function SealStamp() {
   );
 }
 
-/** 右上角手绘折角（Dog-Ear 24×24）：点击切钉住（FR-05）；未钉淡痕 hover 显现 */
+/** 右上角钉住切换（@looseleaf 贴纸）：未钉 hand-point-right，钉住 hand-point-up（FR-05）。
+ *  贴纸为离线渲染的确定性静态 SVG，无动画；未钉淡显、hover/钉住常驻 */
 function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
   const [hover, setHover] = useState(false);
-  const ink = useInk({ recipe: dogEarRecipe, params: { pinned }, seed: "dogear|card", pad: 4 });
   return (
     <button
       type="button"
@@ -510,25 +510,20 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
         position: "absolute",
         top: 0,
         right: 0,
-        width: 26,
-        height: 26,
-        zIndex: 4, // 高于右侧边距把手，点击优先命中折角
+        width: 34,
+        height: 34,
+        zIndex: 4, // 高于右侧边距把手，点击优先命中贴纸
         cursor: "pointer",
         background: "transparent",
         border: "none",
         padding: 0,
+        display: "grid",
+        placeItems: "center",
         opacity: pinned || hover ? 1 : 0.45,
         transition: "opacity 150ms ease",
       }}
     >
-      <div
-        ref={ink.hostRef}
-        {...ink.hostProps}
-        className="isolate"
-        style={{ position: "absolute", inset: 0 }}
-      >
-        {ink.node}
-      </div>
+      <Sticker name={pinned ? "hand-point-up" : "hand-point-right"} size={26} />
     </button>
   );
 }
