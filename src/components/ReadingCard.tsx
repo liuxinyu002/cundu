@@ -510,8 +510,8 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
         position: "absolute",
         top: 0,
         right: 0,
-        width: 34,
-        height: 34,
+        width: 30,
+        height: 30,
         zIndex: 4, // 高于右侧边距把手，点击优先命中贴纸
         cursor: "pointer",
         background: "transparent",
@@ -523,7 +523,7 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
         transition: "opacity 150ms ease",
       }}
     >
-      <Sticker name={pinned ? "hand-point-up" : "hand-point-right"} size={26} />
+      <Sticker name={pinned ? "hand-point-up" : "hand-point-right"} size={22} />
     </button>
   );
 }
