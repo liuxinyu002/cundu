@@ -3,17 +3,27 @@
  * 外围 20×44 隐形热区即窗口 IDLE 态唯一可交互区域（Rust 侧裁决穿透）。
  *
  * Phase 4（FR-01）：沿边缘上下拖拽调整位置（Rust 实时 nudge，松手按百分比
- * 持久化）；水平拖过阈值切换左/右贴边（set_dot_anchor），前端 setEdge 镜像布局。
+ * 持久化）；向内侧橡皮筋拉动（1:1 跟手 → 阻尼段，拉过阈值微点染朱砂）
+ * 松手贴到对侧边缘（set_dot_anchor），前端 setEdge 镜像布局。
  * 拖拽期间经 setDragging 抑制蓄力与收起（区域临时扩为全包络，防丢事件）。
  */
 import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useDrag } from "@use-gesture/react";
+import { animate, motion, useMotionValue } from "motion/react";
 import { useReaderMachine } from "../stores/useReaderMachine";
 import { useLibrary } from "../stores/useLibrary";
 
-/** 水平拖过此距离且纵向主导不成立 → 换边（FR-01 左右镜像） */
-const EDGE_SWITCH_PX = 44;
+/** 横向拉动橡皮筋：1:1 跟手段长 → 阻尼段（缓冲感，越拉越沉） */
+const PULL_FOLLOW_PX = 20;
+const PULL_RESIST = 0.3;
+/** 松手换边阈值（光标向内侧的原始位移；向外侧钳 0 永不触发） */
+const PULL_COMMIT_PX = 60;
+
+const rubber = (u: number) =>
+  u <= PULL_FOLLOW_PX
+    ? Math.max(0, u) // 向外（负值）钳在边缘，拉不出去
+    : PULL_FOLLOW_PX + (u - PULL_FOLLOW_PX) * PULL_RESIST;
 
 /** dot-anchor DTO（panel.rs AnchorDto） */
 interface AnchorDto {
@@ -35,9 +45,12 @@ export function EdgeDot() {
   const pendingDy = useRef(0);
   const rafId = useRef(0);
   const lastY = useRef<number | null>(null);
-  const switched = useRef(false);
   // 纯点按不进入拖拽模式（不重置悬停蓄力，保 P1 悬停→展开时序）；移动 3px 后接管
   const engaged = useRef(false);
+  // 横向拉动：微点向内侧的视觉位移（橡皮筋）；越过阈值 → 朱砂蓄势，松手换边
+  const pull = useMotionValue(0);
+  const lastInward = useRef(0);
+  const [pullArmed, setPullArmed] = useState(false);
 
   const flushDy = () => {
     if (pendingDy.current !== 0) {
@@ -48,7 +61,9 @@ export function EdgeDot() {
   };
 
   /** 释放/强制结算：冲刷增量 + 持久化百分比位置 + 恢复状态机与光标。
-   *  正常松手、拖拽取消、换边后光标越出窗口（region:exit 强制结算）三条路径共用 */
+   *  正常松手、拖拽取消、光标越出窗口（region:exit 强制结算）三条路径共用。
+   *  向内侧拉动越过阈值：先 set_dot_anchor（窗口瞬移对侧 + 持久化 edge），
+ *  再 commit_dot_position（锚点已更新，避免两次持久化竞态旧 edge） */
   const release = () => {
     if (!engaged.current) return;
     engaged.current = false;
@@ -58,12 +73,21 @@ export function EdgeDot() {
     }
     flushDy();
     lastY.current = null;
-    switched.current = false;
     setGrabbing(false);
     useReaderMachine.getState().setDragging(false);
-    invoke<AnchorDto>("commit_dot_position")
+    animate(pull, 0, { type: "spring", stiffness: 320, damping: 26 });
+    const armed = lastInward.current >= PULL_COMMIT_PX;
+    lastInward.current = 0;
+    setPullArmed(false);
+    const next = armed ? (edge === "left" ? "right" : "left") : null;
+    const p = next
+      ? invoke<AnchorDto>("set_dot_anchor", { edge: next }).then((a) =>
+          useReaderMachine.getState().setEdge(a.edge),
+        )
+      : Promise.resolve(null);
+    p.then(() => invoke<AnchorDto>("commit_dot_position"))
       .then((a) => useReaderMachine.getState().setEdge(a.edge))
-      .catch((e) => console.error("commit_dot_position failed:", e));
+      .catch((e) => console.error("dot position commit failed:", e));
   };
 
   const bind = useDrag(
@@ -80,6 +104,11 @@ export function EdgeDot() {
           setGrabbing(true);
         }
         const [dx, dy] = state.offset;
+        // 横向：向内侧拉动（橡皮筋缓冲，向外钳 0）；越过阈值微点染朱砂蓄势
+        const inward = edge === "right" ? -dx : dx;
+        lastInward.current = inward;
+        pull.set(rubber(inward) * (edge === "right" ? -1 : 1));
+        setPullArmed(inward >= PULL_COMMIT_PX);
         // 垂直：增量 nudge（窗口实时跟随）
         if (lastY.current !== null) pendingDy.current += dy - lastY.current;
         lastY.current = dy;
@@ -88,15 +117,6 @@ export function EdgeDot() {
             rafId.current = 0;
             flushDy();
           });
-        }
-        // 水平：一次性换边（换边后窗口瞬移，后续 dx 不再判定；光标落在窗外，
-        // region:exit 触发 machine 强制结算 → release）
-        if (!switched.current && Math.abs(dx) > EDGE_SWITCH_PX) {
-          switched.current = true;
-          const nextEdge = edge === "left" ? "right" : "left";
-          invoke<AnchorDto>("set_dot_anchor", { edge: nextEdge })
-            .then((a) => useReaderMachine.getState().setEdge(a.edge))
-            .catch((e) => console.error("set_dot_anchor failed:", e));
         }
         return;
       }
@@ -124,20 +144,26 @@ export function EdgeDot() {
         touchAction: "none",
       }}
     >
-      <div
-        style={{
-          width: charging ? 14 : 10,
-          height: charging ? 18 : 10,
-          borderRadius: "var(--cr-radius-dot)",
-          background: charging
-            ? "var(--cr-ink-primary)"
-            : "var(--cr-bg-dot-idle)",
-          boxShadow: unreadRing ? "0 0 0 2px var(--cr-accent-cinnabar)" : undefined,
-          transform: grabbing ? "scale(1.25)" : undefined,
-          transition:
-            "width 120ms ease, height 120ms ease, background 120ms ease, transform 120ms ease",
-        }}
-      />
+      {/* 横向拉动橡皮筋（向内侧，方向随停靠边镜像）；分离 motion 层避免与
+          use-gesture bind 的 onDrag prop 冲突 */}
+      <motion.div style={{ x: pull, display: "flex" }}>
+        <div
+          style={{
+            width: charging ? 14 : 10,
+            height: charging ? 18 : 10,
+            borderRadius: "var(--cr-radius-dot)",
+            background: charging
+              ? "var(--cr-ink-primary)"
+              : pullArmed
+                ? "var(--cr-accent-cinnabar)" // 拉过阈值：朱砂蓄势，松手即贴对侧
+                : "var(--cr-bg-dot-idle)",
+            boxShadow: unreadRing ? "0 0 0 2px var(--cr-accent-cinnabar)" : undefined,
+            transform: grabbing ? "scale(1.25)" : undefined,
+            transition:
+              "width 120ms ease, height 120ms ease, background 120ms ease, transform 120ms ease",
+          }}
+        />
+      </motion.div>
     </div>
   );
 }

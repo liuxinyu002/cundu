@@ -506,7 +506,9 @@ pub fn nudge_dot(app: AppHandle<Wry>, dy_px: f64) {
             .expect("at least one screen");
         let screen_h = screen.frame().origin.y + screen.frame().size.height;
         let mut f = p.frame();
-        f.origin.y = (f.origin.y + dy_px).clamp(4.0, screen_h - ENVELOPE_H - 4.0);
+        // 符号：webview dy 原点在左上（下移为正），AppKit frame 原点在左下
+        //（上移为正）——鼠标上移 dy<0 → origin.y 增大 → 窗口上移
+        f.origin.y = (f.origin.y - dy_px).clamp(4.0, screen_h - ENVELOPE_H - 4.0);
         p.setFrameOrigin(NSPoint::new(f.origin.x, f.origin.y));
     });
 }
