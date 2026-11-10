@@ -47,14 +47,36 @@ export function EdgeDot() {
     }
   };
 
+  /** 释放/强制结算：冲刷增量 + 持久化百分比位置 + 恢复状态机与光标。
+   *  正常松手、拖拽取消、换边后光标越出窗口（region:exit 强制结算）三条路径共用 */
+  const release = () => {
+    if (!engaged.current) return;
+    engaged.current = false;
+    if (rafId.current !== 0) {
+      cancelAnimationFrame(rafId.current);
+      rafId.current = 0;
+    }
+    flushDy();
+    lastY.current = null;
+    switched.current = false;
+    setGrabbing(false);
+    useReaderMachine.getState().setDragging(false);
+    invoke<AnchorDto>("commit_dot_position")
+      .then((a) => useReaderMachine.getState().setEdge(a.edge))
+      .catch((e) => console.error("commit_dot_position failed:", e));
+  };
+
   const bind = useDrag(
     (state) => {
-      if (state.type === "dragstart") return;
-      if (state.type === "drag") {
+      // @use-gesture 生命周期是 first/last/canceled（state.type 是 DOM 事件名）
+      if (state.first) return; // 纯点按不进拖拽模式（不重置悬停蓄力，保 P1 时序）
+      if (!state.last) {
         if (!engaged.current) {
+          if (state.buttons === 0) return; // 窗外释放后无按键的悬停余波
+          // 移动 3px 后接管拖拽；未及阈值视为点按
           if (Math.hypot(state.offset[0], state.offset[1]) < 3) return;
           engaged.current = true;
-          useReaderMachine.getState().setDragging(true);
+          useReaderMachine.getState().setDragging(true, release);
           setGrabbing(true);
         }
         const [dx, dy] = state.offset;
@@ -67,7 +89,8 @@ export function EdgeDot() {
             flushDy();
           });
         }
-        // 水平：一次性换边（换边后窗口瞬移，后续 dx 不再判定）
+        // 水平：一次性换边（换边后窗口瞬移，后续 dx 不再判定；光标落在窗外，
+        // region:exit 触发 machine 强制结算 → release）
         if (!switched.current && Math.abs(dx) > EDGE_SWITCH_PX) {
           switched.current = true;
           const nextEdge = edge === "left" ? "right" : "left";
@@ -77,22 +100,8 @@ export function EdgeDot() {
         }
         return;
       }
-      // dragend | dragcancel
-      if (!engaged.current) return;
-      engaged.current = false;
-      // 冲刷未发送的增量，位置按百分比持久化
-      if (rafId.current !== 0) {
-        cancelAnimationFrame(rafId.current);
-        rafId.current = 0;
-      }
-      flushDy();
-      lastY.current = null;
-      switched.current = false;
-      setGrabbing(false);
-      useReaderMachine.getState().setDragging(false);
-      invoke<AnchorDto>("commit_dot_position")
-        .then((a) => useReaderMachine.getState().setEdge(a.edge))
-        .catch((e) => console.error("commit_dot_position failed:", e));
+      // 正常松手 / 系统取消
+      release();
     },
     { pointer: { buttons: [1] } },
   );

@@ -25,7 +25,7 @@ import { debug } from "@tauri-apps/plugin-log";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, animate, motion, useMotionValue, usePresence } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { useInk, useMergedRef } from "@/lib/ink/react";
+import { useInk } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   cardFrameRecipe,
@@ -102,13 +102,15 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
 
   // 切篇高度过渡目标（px；null = 自然高度，仅首挂载前）
   const [contentH, setContentH] = useState<number | null>(null);
-  const frame = useInk({
+  // 双墨框常驻层（同 seed 同 box → 几何完全一致）：idle 主墨线 + pinned 朱砂副笔触，
+  // 切钉住时 opacity 交叉淡化。不能用单 useInk 换 params —— 两层会渲染同一帧，淡化隐形
+  const frameIdle = useInk({ recipe: cardFrameRecipe, params: {}, seed: 42, pad: 8 });
+  const framePinned = useInk({
     recipe: cardFrameRecipe,
-    params: { pinned }, // 钉住态副笔触染朱砂（DESIGN §6.1 原则 3）；同 seed 重入确定性重绘
-    seed: 42, // --ll-seed-default（DESIGN §5）
+    params: { pinned: true }, // 钉住态副笔触染朱砂（DESIGN §6.1 原则 3）
+    seed: 42, // --ll-seed-default（DESIGN §5），与 idle 层同 seed 保几何一致
     pad: 8,
   });
-  const shellRef = useMergedRef(ref, frame.hostRef);
 
   // 切篇拖拽（FR-04）：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇、未达回弹。
   // 光标拖出窗口（事件流断供）时由 machine 经 onForceEnd 强制结算（甩出即切篇），
@@ -132,7 +134,8 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
 
   const bind = useDrag(
     (state) => {
-      if (state.type === "dragstart") {
+      // @use-gesture 生命周期是 first/last/canceled（state.type 是 DOM 事件名）
+      if (state.first) {
         endedRef.current = false;
         lastOffset.current = [0, 0];
         useReaderMachine.getState().setDragging(true, () => {
@@ -143,16 +146,16 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
         return;
       }
       if (endedRef.current) return; // 强制结算后的事件余波
-      if (state.type === "drag") {
-        lastOffset.current = [state.offset[0], state.offset[1]];
-        const dx = state.offset[0];
-        dragX.set(dx * DRAG_DAMPING);
-        tilt.set(Math.max(-1.5, Math.min(1.5, dx * DRAG_TILT_FACTOR)));
+      if (state.last) {
+        endedRef.current = true;
+        finishDrag(!state.canceled, state.offset);
         return;
       }
-      // dragend | dragcancel
-      endedRef.current = true;
-      finishDrag(state.type === "dragend", state.offset);
+      // 拖拽跟手：阻尼位移 + ≤1.5deg 微倾角
+      lastOffset.current = [state.offset[0], state.offset[1]];
+      const dx = state.offset[0];
+      dragX.set(dx * DRAG_DAMPING);
+      tilt.set(Math.max(-1.5, Math.min(1.5, dx * DRAG_TILT_FACTOR)));
     },
     { pointer: { buttons: [1] }, enabled: !isEnd },
   );
@@ -171,8 +174,7 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
 
   return (
     <motion.div
-      ref={shellRef}
-      {...frame.hostProps}
+      ref={ref}
       onAnimationComplete={measure}
       /* opacity:1 必须显式声明 —— 复活（快速移出又移回，退场动画中途
          presence 翻回 true）时 exit 已把 opacity 归零，animate 目标若不含
@@ -208,20 +210,28 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       }}
       className="isolate"
     >
-      {/* 墨框：钉住态切换时新旧两帧（同 seed 同 box，参数不同）交叉淡入淡出，
-          避免 SVG innerHTML 瞬换的跳变；determinism 由引擎保证 */}
-      <AnimatePresence initial={false}>
-        <motion.div
-          key={pinned ? "ink-pinned" : "ink-idle"}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.22, ease: "easeOut" }}
-          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: -1 }}
-        >
-          {frame.node}
-        </motion.div>
-      </AnimatePresence>
+      {/* 墨框双层交叉淡化：钉住时副笔触染朱砂。两层 zIndex:-1 在 shell isolate
+          上下文中先于内容绘制（纸底之上、正文之下） */}
+      <motion.div
+        ref={frameIdle.hostRef}
+        {...frameIdle.hostProps}
+        initial={false}
+        animate={{ opacity: pinned ? 0 : 1 }}
+        transition={{ duration: 0.22, ease: "easeOut" }}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: -1 }}
+      >
+        {frameIdle.node}
+      </motion.div>
+      <motion.div
+        ref={framePinned.hostRef}
+        {...framePinned.hostProps}
+        initial={false}
+        animate={{ opacity: pinned ? 1 : 0 }}
+        transition={{ duration: 0.22, ease: "easeOut" }}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: -1 }}
+      >
+        {framePinned.node}
+      </motion.div>
       {/* 高度过渡壳：切篇时从旧篇高度 200ms 过渡到新篇（首挂载不动画） */}
       <motion.div
         initial={false}
@@ -452,7 +462,9 @@ function SealStamp() {
       {...ink.hostProps}
       className="isolate"
       style={{ position: "absolute", inset: 0 }}
-    />
+    >
+      {ink.node}
+    </div>
   );
 }
 
@@ -491,7 +503,9 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
         {...ink.hostProps}
         className="isolate"
         style={{ position: "absolute", inset: 0 }}
-      />
+      >
+        {ink.node}
+      </div>
     </button>
   );
 }
