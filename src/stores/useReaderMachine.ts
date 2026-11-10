@@ -26,9 +26,10 @@ export type Phase = "IDLE_DOT" | "CHARGING" | "EXPANDED" | "GRACE_EXIT" | "PINNE
 export type RegionKind = "hotzone" | "card";
 export type { Edge, Rect };
 
-/** DESIGN §2.2 核心时间参数 */
+/** DESIGN §2.2 核心时间参数；GRACE 实测 250ms 收起偏急促，调至 600ms 缓和
+ *  （配合 8px 迟滞带，真离场后短暂停顿也不会闪收） */
 export const CHARGE_MS = 180;
-export const GRACE_MS = 250;
+export const GRACE_MS = 600;
 
 // 停靠几何常量与镜像矩形计算上移至 lib/dock.ts（Phase 4 左右镜像），此处转出维持兼容
 export { BUFFER_PX, ENVELOPE, hotzoneRect };
