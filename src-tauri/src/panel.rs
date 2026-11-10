@@ -369,13 +369,16 @@ fn position_panel(
     } else {
         (screen_w - ENVELOPE_W).round()
     };
+    // y_ratio = 微点中心距屏幕底部的比例（与 commit_dot_position 反算同一
+    // 约定，2026-11-10 实证修复：原实现按顶部原点换算再回翻，上下整个
+    // 镜像——拖到上方换边/重启后跑到下方，持久化值在会话间来回翻转）
     let dot_center_y = (screen_h * anchor.y_ratio).round();
-    let y_top = (dot_center_y - ENVELOPE_H / 2.0)
+    let origin_y = (dot_center_y - ENVELOPE_H / 2.0)
         .round()
         .clamp(0.0, (screen_h - ENVELOPE_H).max(0.0));
-    // Cocoa 全局坐标：左下原点（AppKit 会把顶部钳制到菜单栏下方，符合安全区预期）
+    // Cocoa 全局坐标：左下原点，origin_y 即帧原点，无需翻转
     let cocoa_x = x;
-    let cocoa_y = screen_h - y_top - ENVELOPE_H;
+    let cocoa_y = origin_y;
     panel.as_panel().setFrameOrigin(NSPoint::new(cocoa_x, cocoa_y));
     Ok((cocoa_x, cocoa_y))
 }
