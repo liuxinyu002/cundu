@@ -66,6 +66,7 @@ export function ReadingCard() {
   const phase = useReaderMachine((s) => s.phase);
   const queueIndex = useReaderMachine((s) => s.queueIndex);
   const edge = useReaderMachine((s) => s.edge);
+  const dragging = useReaderMachine((s) => s.dragging);
   const works = useLibrary((s) => s.works);
   const work = works[queueIndex];
   const isEnd = queueIndex >= works.length;
@@ -80,8 +81,11 @@ export function ReadingCard() {
         ...(edge === "left" ? { left: BUFFER_PX } : { right: BUFFER_PX }),
         top: "50%",
         transform: "translateY(-50%)",
-        // 不设 pointerEvents:none：滚轮滚动长文需要 DOM 接收事件；
-        // 悬停/点击成键走窗口层与 Rust 全局监听，不受影响
+        // 平时滚轮滚动长文需要 DOM 接收事件，不设 pointerEvents:none；
+        // 拖拽期间例外：微点拉动时光标扫过正文，原生选区会抢占拖拽事件流
+        // （正文的元素级 userSelect:text 使 body 层禁选失效）。进行中的
+        // 手势走 window 监听，不受影响
+        pointerEvents: dragging ? "none" : undefined,
       }}
     >
       <AnimatePresence>

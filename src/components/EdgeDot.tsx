@@ -41,10 +41,12 @@ export function EdgeDot() {
   const unreadRing = hasWorks && !mainViewed;
   const [grabbing, setGrabbing] = useState(false);
 
-  // 拖拽增量按 rAF 合并成一次 IPC，避免 120Hz 触控板逐事件 invoke
+  // 拖拽增量按 rAF 合并成一次 IPC，避免 120Hz 触控板逐事件 invoke。
+  // 增量取自 event.screenY（屏幕坐标）：视口坐标会被窗口自身的移动污染
+  // （窗口在静止光标下上移 10 → clientY 反向漂移 10 → 过量矫正 → 振荡）
   const pendingDy = useRef(0);
   const rafId = useRef(0);
-  const lastY = useRef<number | null>(null);
+  const lastScreenY = useRef<number | null>(null);
   // 纯点按不进入拖拽模式（不重置悬停蓄力，保 P1 悬停→展开时序）；移动 3px 后接管
   const engaged = useRef(false);
   // 横向拉动：微点向内侧的视觉位移（橡皮筋）；越过阈值 → 朱砂蓄势，松手换边
@@ -72,7 +74,7 @@ export function EdgeDot() {
       rafId.current = 0;
     }
     flushDy();
-    lastY.current = null;
+    lastScreenY.current = null;
     setGrabbing(false);
     useReaderMachine.getState().setDragging(false);
     animate(pull, 0, { type: "spring", stiffness: 320, damping: 26 });
@@ -103,15 +105,16 @@ export function EdgeDot() {
           useReaderMachine.getState().setDragging(true, release);
           setGrabbing(true);
         }
-        const [dx, dy] = state.offset;
+        const [dx] = state.offset;
         // 横向：向内侧拉动（橡皮筋缓冲，向外钳 0）；越过阈值微点染朱砂蓄势
         const inward = edge === "right" ? -dx : dx;
         lastInward.current = inward;
         pull.set(rubber(inward) * (edge === "right" ? -1 : 1));
         setPullArmed(inward >= PULL_COMMIT_PX);
-        // 垂直：增量 nudge（窗口实时跟随）
-        if (lastY.current !== null) pendingDy.current += dy - lastY.current;
-        lastY.current = dy;
+        // 垂直：屏幕坐标增量 nudge（窗口实时跟随，不受窗口自身移动干扰）
+        const ev = state.event as MouseEvent;
+        if (lastScreenY.current !== null) pendingDy.current += ev.screenY - lastScreenY.current;
+        lastScreenY.current = ev.screenY;
         if (rafId.current === 0) {
           rafId.current = requestAnimationFrame(() => {
             rafId.current = 0;

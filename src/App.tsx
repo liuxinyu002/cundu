@@ -21,21 +21,6 @@ const FLICK_SPEED_PX_MS = 1.2;
 
 export default function App() {
   const samples = useRef<{ x: number; y: number; t: number }[]>([]);
-  // 拖拽期间全局禁用文本选择：微点拉动时光标会扫过展开卡片的正文，
-  // 原生选区会抢占拖拽事件流（对卡片切篇拖拽同样生效）
-  const dragging = useReaderMachine((s) => s.dragging);
-  useEffect(() => {
-    if (!dragging) return;
-    const body = document.body.style;
-    const prevUser = body.userSelect;
-    const prevWebkit = body.getPropertyValue("-webkit-user-select");
-    body.userSelect = "none";
-    body.setProperty("-webkit-user-select", "none");
-    return () => {
-      body.userSelect = prevUser;
-      body.setProperty("-webkit-user-select", prevWebkit);
-    };
-  }, [dragging]);
 
   useEffect(() => {
     let disposed = false;
