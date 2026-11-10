@@ -142,6 +142,8 @@ export function EdgeDot() {
         justifyContent: "center",
         cursor: grabbing ? "grabbing" : "grab",
         touchAction: "none",
+        // 高于卡片层（把手 3/折角 4/印章 5）：拉动时微点滑过展开卡片保持可见可抓
+        zIndex: 6,
       }}
     >
       {/* 横向拉动橡皮筋（向内侧，方向随停靠边镜像）；分离 motion 层避免与
