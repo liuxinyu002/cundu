@@ -213,16 +213,34 @@ impl Interaction {
                 kind.as_str()
             );
             drop(region);
-            let _ = self.window.set_ignore_cursor_events(!inside);
+            let want = !inside;
+            if let Err(e) = self.window.set_ignore_cursor_events(want) {
+                log::error!("set_ignore_cursor_events({want}) FAILED: {e:?}");
+            }
+            // 回读实况：标志与窗口真实穿透态错位时，后续翻转条件将永久失配
+            //（标志说未穿透、窗口实际穿透 → 光标进入也不再解除 → 点击/拖拽全死）
+            let actual = self.panel.as_panel().ignoresMouseEvents();
+            if actual != want {
+                log::error!(
+                    "ignore mismatch: want={want} actual={actual} kind={}",
+                    kind.as_str()
+                );
+            }
             let _ = self.window.emit(event, serde_json::json!({ "kind": kind.as_str() }));
         }
 
-        // 键窗翻转诊断（低频，仅状态变化时输出）
-        let is_key = self.panel.as_panel().isKeyWindow();
+        // 键窗翻转诊断（低频，仅状态变化时输出；firstResponder 判键盘链路）
+        let p = self.panel.as_panel();
+        let is_key = p.isKeyWindow();
         if let Ok(mut last) = self.key_state.try_lock() {
             if is_key != *last {
                 *last = is_key;
-                log::debug!("key-window -> {is_key}");
+                let fr = p
+                    .firstResponder()
+                    .map(|r| r.class().name())
+                    .map(|c| c.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "nil".to_string());
+                log::debug!("key-window -> {is_key} firstResponder={fr}");
             }
         }
     }
