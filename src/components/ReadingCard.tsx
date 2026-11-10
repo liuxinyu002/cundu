@@ -183,7 +183,10 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
     { pointer: { buttons: [1] }, enabled: !isEnd },
   );
 
-  // 自测自推（仅在场；切换/复活后动画完成时重测覆盖过渡值）
+  // 自测自推（仅在场）：getBoundingClientRect 只在布局静止时准——
+  // 高度过渡中量到的是旧高/中间态（2026-11-10 日志实锭：切篇第一帧推
+  // [206,17,234,440]，与视觉卡片完全错位 → 光标相对裁决域错位 → 误收）。
+  // 调用时序：首挂载 mount effect（无动画）+ 高度壳动画完成回调（切篇/档变/字体加载）
   const measure = () => {
     if (!isPresent) return;
     const el = ref.current;
@@ -191,6 +194,13 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
     const r = el.getBoundingClientRect();
     refreshCardRect({ x: r.x, y: r.y, width: r.width, height: r.height });
   };
+
+  // 首挂载兜底：高度壳 initial={false} 首帧不动画、onAnimationComplete 不触发，
+  // onNaturalHeight 不再直接 measure（见下），由这里量准
+  useEffect(() => {
+    measure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cardW = isEnd ? 240 : (work?._computed.target_width_px ?? 340);
   const contentKey = isEnd ? "__end__" : (work?.id ?? "__none__");
@@ -255,11 +265,15 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       >
         {framePinned.node}
       </motion.div>
-      {/* 高度过渡壳：切篇时从旧篇高度 200ms 过渡到新篇（首挂载不动画） */}
+      {/* 高度过渡壳：切篇时从旧篇高度 200ms 过渡到新篇（首挂载不动画）。
+          过渡完成后的重测挂在这里——根壳的 onAnimationComplete 对切篇
+          无效（clipPath/scaleX/opacity 目标不变不触发），热区曾因此停留
+          在过渡第一帧的错误矩形上（2026-11-10） */}
       <motion.div
         initial={false}
         animate={{ height: contentH ?? "auto" }}
         transition={{ height: { duration: 0.2, ease: [0.25, 1, 0.5, 1] } }}
+        onAnimationComplete={measure}
         style={{ overflow: "hidden" }}
       >
         {isEnd ? (
@@ -270,8 +284,9 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
             work={work}
             dragBind={bind}
             onNaturalHeight={(h) => {
+              // 只报自然高度驱动壳动画；此处 getBoundingClientRect 处于
+              // 过渡早期，量到旧高，不可直接推送（热区错位根因）
               setContentH(h);
-              measure();
             }}
           />
         ) : null}
