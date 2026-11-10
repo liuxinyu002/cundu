@@ -117,12 +117,19 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   });
 
   // 切篇拖拽（FR-04）：跟手阻尼 + ≤1.5deg 微倾角；达阈值滑入新篇、未达回弹。
-  // 光标拖出窗口（事件流断供）时由 machine 经 onForceEnd 强制结算（甩出即切篇），
-  // 后续残余 drag/pointerup 事件用 endedRef 屏蔽，新拖拽由 dragstart 重新武装。
+  // 位移自测（event.clientX/Y − 按压基线）：引擎 offset/movement 跨手势累积，
+  // 强制结算（pointerup 丢失）后残留活跃态会把旧位移灌进新手势——曾致点击
+  // 热区即闪动/切篇。按压自测：first 不可靠时用 down 跳变补判。 光标拖出窗口
+  // （事件流断供）时由 machine 经 onForceEnd 强制结算（甩出即切篇），残余事件
+  // 用 endedRef 屏蔽，新按压重新武装。
   const dragX = useMotionValue(0);
   const tilt = useMotionValue(0);
-  const lastOffset = useRef<[number, number]>([0, 0]);
+  const pressRef = useRef(false);
   const endedRef = useRef(false);
+  const originX = useRef(0);
+  const originY = useRef(0);
+  const lastDx = useRef(0);
+  const lastDy = useRef(0);
 
   const finishDrag = (commit: boolean, offset: [number, number]) => {
     useReaderMachine.getState().setDragging(false);
@@ -138,26 +145,38 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
 
   const bind = useDrag(
     (state) => {
-      // @use-gesture 生命周期是 first/last/canceled（state.type 是 DOM 事件名）
-      if (state.first) {
+      const ev = state.event as PointerEvent;
+      // 新按压：正常手势 first=true；强制结算后引擎残留活跃态（pointerup 丢失，
+      // start() 跳过 reset）时 first 不可靠 → 用 down 跳变补判
+      if (state.first || (state.down && !pressRef.current)) {
+        pressRef.current = true;
         endedRef.current = false;
-        lastOffset.current = [0, 0];
+        originX.current = ev.clientX;
+        originY.current = ev.clientY;
+        lastDx.current = 0;
+        lastDy.current = 0;
         useReaderMachine.getState().setDragging(true, () => {
           if (endedRef.current) return;
           endedRef.current = true;
-          finishDrag(true, lastOffset.current);
+          finishDrag(true, [lastDx.current, lastDy.current]);
         });
         return;
       }
-      if (endedRef.current) return; // 强制结算后的事件余波
-      if (state.last) {
-        endedRef.current = true;
-        finishDrag(!state.canceled, state.offset);
+      if (!state.down) {
+        // pointerup / pointercancel（正常结束）与引擎残留手势下的 hover 余波
+        pressRef.current = false;
+        if (state.last && !endedRef.current) {
+          endedRef.current = true;
+          finishDrag(!state.canceled, [lastDx.current, lastDy.current]);
+        }
         return;
       }
+      if (endedRef.current) return; // 强制结算后、按住未松的事件余波
       // 拖拽跟手：阻尼位移 + ≤1.5deg 微倾角
-      lastOffset.current = [state.offset[0], state.offset[1]];
-      const dx = state.offset[0];
+      const dx = ev.clientX - originX.current;
+      const dy = ev.clientY - originY.current;
+      lastDx.current = dx;
+      lastDy.current = dy;
       dragX.set(dx * DRAG_DAMPING);
       tilt.set(Math.max(-1.5, Math.min(1.5, dx * DRAG_TILT_FACTOR)));
     },

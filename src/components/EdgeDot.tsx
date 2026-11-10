@@ -47,6 +47,11 @@ export function EdgeDot() {
   const pendingDy = useRef(0);
   const rafId = useRef(0);
   const lastScreenY = useRef<number | null>(null);
+  // 按压自测与位移基线（引擎 offset/movement 跨手势累积且强制结算后残留
+  // 活跃态，不可信；一律从 event 坐标自算）
+  const pressRef = useRef(false);
+  const originX = useRef(0);
+  const originScreenY = useRef(0);
   // 纯点按不进入拖拽模式（不重置悬停蓄力，保 P1 悬停→展开时序）；移动 3px 后接管
   const engaged = useRef(false);
   // 横向拉动：微点向内侧的视觉位移（橡皮筋）；越过阈值 → 朱砂蓄势，松手换边
@@ -104,37 +109,49 @@ export function EdgeDot() {
 
   const bind = useDrag(
     (state) => {
-      // @use-gesture 生命周期是 first/last/canceled（state.type 是 DOM 事件名）
-      if (state.first) return; // 纯点按不进拖拽模式（不重置悬停蓄力，保 P1 时序）
-      if (!state.last) {
-        if (!engaged.current) {
-          if (state.buttons === 0) return; // 窗外释放后无按键的悬停余波
-          // 移动 3px 后接管拖拽；未及阈值视为点按
-          if (Math.hypot(state.offset[0], state.offset[1]) < 3) return;
-          engaged.current = true;
-          useReaderMachine.getState().setDragging(true, release);
-          setGrabbing(true);
-        }
-        const [dx] = state.offset;
-        // 横向：向内侧拉动（橡皮筋缓冲，向外钳 0）；越过阈值微点染朱砂蓄势
-        const inward = edge === "right" ? -dx : dx;
-        lastInward.current = inward;
-        pull.set(rubber(inward) * (edge === "right" ? -1 : 1));
-        setPullArmed(inward >= PULL_COMMIT_PX);
-        // 垂直：屏幕坐标增量 nudge（窗口实时跟随，不受窗口自身移动干扰）
-        const ev = state.event as MouseEvent;
-        if (lastScreenY.current !== null) pendingDy.current += ev.screenY - lastScreenY.current;
-        lastScreenY.current = ev.screenY;
-        if (rafId.current === 0) {
-          rafId.current = requestAnimationFrame(() => {
-            rafId.current = 0;
-            flushDy();
-          });
-        }
+      const ev = state.event as PointerEvent;
+      // 新按压自测（引擎强制结算后残留活跃态时 first 不可靠，用 down 跳变补判）：
+      // 纯点按不进拖拽模式（不重置悬停蓄力，保 P1 时序）
+      if (state.first || (state.down && !pressRef.current)) {
+        pressRef.current = true;
+        engaged.current = false;
+        originX.current = ev.clientX;
+        originScreenY.current = ev.screenY;
         return;
       }
-      // 正常松手 / 系统取消
-      release();
+      if (!state.down) {
+        // pointerup / pointercancel 与引擎残留手势下的 hover 余波
+        pressRef.current = false;
+        if (state.last) release(); // release 内部有 engaged 守卫，纯点按无副作用
+        return;
+      }
+      if (!engaged.current) {
+        if (state.buttons === 0) return; // 无按键不接管
+        // 移动 3px 后接管拖拽；未及阈值视为点按
+        if (
+          Math.hypot(ev.clientX - originX.current, ev.screenY - originScreenY.current) < 3
+        )
+          return;
+        engaged.current = true;
+        useReaderMachine.getState().setDragging(true, release);
+        setGrabbing(true);
+      }
+      // 横向：向内侧拉动（橡皮筋缓冲，向外钳 0）；越过阈值微点染朱砂蓄势。
+      // 位移自测（clientX − 基线）：引擎 offset 跨手势累积，免疫残留污染
+      const dx = ev.clientX - originX.current;
+      const inward = edge === "right" ? -dx : dx;
+      lastInward.current = inward;
+      pull.set(rubber(inward) * (edge === "right" ? -1 : 1));
+      setPullArmed(inward >= PULL_COMMIT_PX);
+      // 垂直：屏幕坐标增量 nudge（窗口实时跟随，不受窗口自身移动干扰）
+      if (lastScreenY.current !== null) pendingDy.current += ev.screenY - lastScreenY.current;
+      lastScreenY.current = ev.screenY;
+      if (rafId.current === 0) {
+        rafId.current = requestAnimationFrame(() => {
+          rafId.current = 0;
+          flushDy();
+        });
+      }
     },
     { pointer: { buttons: [1] } },
   );
