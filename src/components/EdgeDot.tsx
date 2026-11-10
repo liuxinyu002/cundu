@@ -64,8 +64,8 @@ export function EdgeDot() {
 
   /** 释放/强制结算：冲刷增量 + 持久化百分比位置 + 恢复状态机与光标。
    *  正常松手、拖拽取消、光标越出窗口（region:exit 强制结算）三条路径共用。
-   *  向内侧拉动越过阈值：先 set_dot_anchor（窗口瞬移对侧 + 持久化 edge），
- *  再 commit_dot_position（锚点已更新，避免两次持久化竞态旧 edge） */
+   *  换边：先 commit（从当前帧刷新锚点 y，不动窗口）再 set_dot_anchor ——
+   *  陈旧 y 重摆窗口会把拖拽高度丢掉；锚点刷新后换边保持原高度 */
   const release = () => {
     if (!engaged.current) return;
     engaged.current = false;
@@ -82,13 +82,17 @@ export function EdgeDot() {
     lastInward.current = 0;
     setPullArmed(false);
     const next = armed ? (edge === "left" ? "right" : "left") : null;
-    const p = next
-      ? invoke<AnchorDto>("set_dot_anchor", { edge: next }).then((a) =>
-          useReaderMachine.getState().setEdge(a.edge),
-        )
-      : Promise.resolve(null);
-    p.then(() => invoke<AnchorDto>("commit_dot_position"))
-      .then((a) => useReaderMachine.getState().setEdge(a.edge))
+    // 先 commit 再换边：commit 从当前帧反算 y（不动窗口）并刷新锚点，
+    // 否则 set_dot_anchor 会用陈旧 y_ratio（启动值）重摆窗口——拖拽高度丢失
+    invoke<AnchorDto>("commit_dot_position")
+      .then((a) => {
+        useReaderMachine.getState().setEdge(a.edge);
+        return next
+          ? invoke<AnchorDto>("set_dot_anchor", { edge: next }).then((a2) =>
+              useReaderMachine.getState().setEdge(a2.edge),
+            )
+          : null;
+      })
       .catch((e) => console.error("dot position commit failed:", e));
   };
 
