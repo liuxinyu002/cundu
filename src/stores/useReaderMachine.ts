@@ -53,6 +53,7 @@ function clearTimers() {
 }
 
 function pushRegion(kind: RegionKind, rect: Rect) {
+  useReaderMachine.setState({ debugRect: rect });
   invoke("set_region", { kind, rect }).catch((e) => console.error(e));
 }
 
@@ -88,6 +89,8 @@ interface ReaderMachine {
   /** 拖拽生命周期：置 true 时区域扩为全包络并抑制 exit 收起/蓄力；
    *  onForceEnd：拖拽中光标越出窗口（拖拽事件流断供）时的强制结算回调 */
   setDragging: (on: boolean, onForceEnd?: () => void) => void;
+  /** [dev] 最近推送的 region 矩形（devFlags.showHotzoneRect 可视化用，不入持久化） */
+  debugRect: Rect | null;
 }
 
 export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
@@ -96,6 +99,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   queueIndex: 0,
   rejected: false,
   dragging: false,
+  /** [dev] 最近推送的 region 矩形（devFlags.showHotzoneRect 可视化用，不入持久化） */
+  debugRect: null,
 
   enterRegion: (kind) => {
     const { phase, rejected, queueIndex, dragging } = get();

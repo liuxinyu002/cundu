@@ -7,7 +7,9 @@ import { useLibrary } from "./stores/useLibrary";
 import {
   initRegionEvents,
   useReaderMachine,
+  BUFFER_PX,
 } from "./stores/useReaderMachine";
+import { devFlags } from "./config/dev";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -167,6 +169,41 @@ export default function App() {
     return () => window.removeEventListener("wheel", onWheel);
   }, []);
 
+function HotzoneOverlay() {
+  const rect = useReaderMachine((m) => m.debugRect);
+  if (!import.meta.env.DEV || !devFlags.showHotzoneRect || !rect) return null;
+  return (
+    <>
+      {/* 红框：Rust 裁决域（含 16px 离场缓冲）；蓝框：推算视觉卡片 */}
+      <div
+        style={{
+          position: "absolute",
+          left: rect.x,
+          top: rect.y,
+          width: rect.width,
+          height: rect.height,
+          border: "1.5px dashed rgba(220,38,38,.85)",
+          background: "rgba(220,38,38,.05)",
+          pointerEvents: "none",
+          zIndex: 20,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: rect.x + BUFFER_PX,
+          top: rect.y + BUFFER_PX,
+          width: rect.width - BUFFER_PX * 2,
+          height: rect.height - BUFFER_PX * 2,
+          border: "1px dashed rgba(37,99,235,.55)",
+          pointerEvents: "none",
+          zIndex: 20,
+        }}
+      />
+    </>
+  );
+}
+
   return (
     /* InkProvider：@looseleaf 墨迹引擎全局作用域（ROADMAP P3）；
        TooltipProvider：注疏气泡 delayDuration=80（DESIGN §6.2） */
@@ -182,6 +219,7 @@ export default function App() {
         >
           <EdgeDot />
           <ReadingCard />
+          <HotzoneOverlay />
         </div>
       </TooltipProvider>
     </InkProvider>
