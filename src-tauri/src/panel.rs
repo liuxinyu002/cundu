@@ -201,8 +201,25 @@ impl Interaction {
         let rel_x = loc.x - frame.origin.x;
         let rel_y = (frame.origin.y + frame.size.height) - loc.y;
         let [rx, ry, rw, rh] = region.rect;
+        // 迟滞带（方案 A，2026-11-10）：enter 判定用外扩框、exit 判定用内缩框。
+        // 鼠标贴着裁决域边缘 1–2px 移动（如移向右上角钉住贴纸、顶部横移）
+        // 时单线判定会反复跨线 → exit→250ms→收起；迟滞带内保持原状态。
+        // 日志实锭：15:33 十连击 y 恒 36–37 vs rect 顶 37；20:28 十二连击 y=120–137 vs 顶 138
+        const HYST: f64 = 8.0;
+        let (ix, iy, iw, ih) = if region.ignoring {
+            // 穿透中（光标在场外）：外扩框接住进场
+            (rx - HYST, ry - HYST, rw + HYST * 2.0, rh + HYST * 2.0)
+        } else {
+            // 在场（光标在域内）：内缩框才算真离场
+            (
+                rx + HYST,
+                ry + HYST,
+                (rw - HYST * 2.0).max(1.0),
+                (rh - HYST * 2.0).max(1.0),
+            )
+        };
         let inside =
-            rel_x >= rx && rel_x <= rx + rw && rel_y >= ry && rel_y <= ry + rh;
+            rel_x >= ix && rel_x <= ix + iw && rel_y >= iy && rel_y <= iy + ih;
 
         if inside == region.ignoring {
             region.ignoring = !inside;
