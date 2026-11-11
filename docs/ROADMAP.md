@@ -35,9 +35,9 @@
 |---|---|---|
 | 桌面宿主 | Tauri v2 + Vite + TypeScript + pnpm | WKWebView 低占用单包分发 |
 | 原生窗口 | `tauri-nspanel` (v2) + `objc2-app-kit` | 非激活悬浮 NSPanel、全屏自动隐藏、动态鼠标穿透 |
-| 菜单/托盘 | Tauri v2 `menu` & `tray-icon`（底层 NSMenu） | 菜单栏图标 + 原生毛玻璃右键菜单 |
+| 菜单/托盘 | Tauri v2 `menu` & `tray-icon`（底层 NSMenu） | 菜单栏图标 + 原生毛玻璃菜单（`常用 ▸` 切换子菜单 + 设置页入口） |
 | 前端 | React 19 + Zustand | 状态机 `IDLE_DOT → CHARGING → EXPANDED ↔ GRACE_EXIT → PINNED` |
-| 样式 | Tailwind CSS v4 + CSS Variables + 按需 `@looseleaf`（shadcn registry，源码入库，5 组件白名单） | `--cr-*` Token 1:1 映射；`--ll-*` 墨迹基线按 DESIGN 调校值覆写 |
+| 样式 | Tailwind CSS v4 + CSS Variables + 按需 `@looseleaf`（shadcn registry，源码入库，7 组件白名单） | `--cr-*` Token 1:1 映射；`--ll-*` 墨迹基线按 DESIGN 调校值覆写 |
 | 动效/手势 | Motion (Framer Motion) + `@use-gesture/react` | 展开/收起动画、切篇拖拽、正文选字隔离 |
 | 浮层 | `@floating-ui/react`（Radix Popper 底座） | 注疏气泡定位与避让 |
 | 数据 | `rusqlite`（Rust）+ `tauri-plugin-store` | 只读作品库 + 用户状态表；偏好/微点位置持久化 |
@@ -308,25 +308,25 @@
 
 ## Phase 5 — 系统集成：菜单、聚焦、多屏与全屏
 
-*目标：FR-07/08/09/10 落地——菜单栏与原生右键菜单、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
+*目标：FR-07/08/09/10 落地——菜单栏原生菜单与设置页入口、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
 *依赖：Phase 4*
 *工作量：2 会话*
 
 ### What's New
-- 系统菜单栏图标 + 微点/卡片原生 NSMenu 右键菜单（严禁 HTML ContextMenu）
+- 系统菜单栏图标 + 原生 NSMenu 菜单（`常用 ▸` 快捷切换子菜单 + 入口项）；微点/卡片右键无响应（严禁 HTML ContextMenu，2026-11-11 决议变更）
 - `F` 视觉聚焦模式：轻/深度暗化遮罩，100% 鼠标穿透，点击外部退出
 - 多屏热插拔、DPI 切换、分辨率变化自动重算；拔除显示器回退主屏安全区
 - 首次使用手势提示条；无 Dock 图标（LSUIElement）
 
 ### IPC
-- `show_context_menu(kind, x, y)`（前端右键 → Rust 原生菜单）
-- `get_settings / set_settings`（字号/贴边/聚焦深度/手绘模式，tauri-plugin-store）
+- `get_settings / set_settings`（字号/贴边/聚焦深度/手绘模式，tauri-plugin-store；`常用 ▸` 快捷切换与 P6 设置页共用）
+- 菜单项点击在 Rust 侧直接唤出二级窗口（P5 建菜单项占位，P6 接线）
 
 ### Task Checklist
 
 #### 菜单与托盘（menu.rs）
-- [ ] Tauri v2 `TrayIconBuilder` + `Menu`：藏书册入口、已收藏、历史、字号（紧凑/标准/舒展）、左右贴边切换、手势说明、退出
-- [ ] 微点/卡片空白处右键 → Rust `tauri::menu` 唤出原生 NSMenu（含坐标换算）
+- [ ] Tauri v2 `TrayIconBuilder` + `Menu`：`常用 ▸` 子菜单（字号三档、左右贴边、聚焦开关，CheckMenuItem 勾选态）、打开藏书册、历史、设置…、手势说明、退出
+- [ ] 微点/卡片右键无响应：前端 `contextmenu` 一律 `preventDefault`，抑制 WKWebView 默认上下文菜单
 - [ ] Info.plist：`LSUIElement = true`（菜单栏常驻、无 Dock 图标）
 
 #### 聚焦遮罩窗
@@ -346,20 +346,21 @@
 ### Definition of Done
 - [ ] 聚焦遮罩 100% 穿透（点击穿透至桌面/其他 App 可交互）
 - [ ] 拔外接显示器后微点回主屏、坐标正确；全屏 App 下自动隐藏
-- [ ] 右键菜单为原生毛玻璃 NSMenu（非 HTML）
+- [ ] 菜单栏菜单为原生毛玻璃 NSMenu（非 HTML）；微点/卡片右键无响应
 - [ ] `git commit -m "Phase 5 complete: 菜单/聚焦/多屏系统集成"`
 
 ---
 
 ## Phase 6 — 藏书册二级面板与设置生效
 
-*目标：菜单唤出「藏书册与阅读足迹」二级窗口——收藏列表、阅读进度、快捷键速查三 Tab + 毫秒级本地检索；全部设置项即时生效。*
+*目标：菜单唤出「藏书册与阅读足迹」二级窗口——收藏列表、阅读进度、快捷键速查、设置四 Tab + 毫秒级本地检索；全部设置项即时生效。*
 *依赖：Phase 5*
 *工作量：1–2 会话*
 
 ### What's New
 - `@looseleaf/dialog` 二级窗口（常规可激活窗口，允许正常焦点——不影响主微窗零抢焦）
 - `@looseleaf/tabs`（朱砂运笔下划线显影）+ `@looseleaf/command`（检索栏）
+- 设置 Tab：菜单「设置…」直达，承载字号/贴边/聚焦深度/手绘模式偏好
 - 设置生效闭环：字号缩放动态重算布局、贴边切换、Sketch/Calm 墨迹密度
 
 ### IPC
@@ -370,8 +371,8 @@
 ### Task Checklist
 
 #### 二级窗口与组件
-- [ ] LibraryDialog 独立 WebView 窗口（普通窗口样式、居中弹出）；仅从菜单栏/右键菜单唤出
-- [ ] `npx shadcn@latest add @looseleaf/dialog @looseleaf/tabs @looseleaf/command`（源码入库；安装后执行 P3 的 `--ll-*` 覆写守护复核 Token）
+- [ ] LibraryDialog 独立 WebView 窗口（普通窗口样式、居中弹出）；仅从菜单栏菜单唤出，入口项定位对应 Tab（藏书册/历史/设置）
+- [ ] `npx shadcn@latest add @looseleaf/dialog @looseleaf/tabs @looseleaf/command @looseleaf/radio-group @looseleaf/switch`（源码入库；安装后执行 P3 的 `--ll-*` 覆写守护复核 Token）
 - [ ] Tab 激活态：预绘制下划线 `stroke-dashoffset` 运笔显影 200ms（零重排，DESIGN §6.1 原则 4）
 - [ ] 检索过滤：防抖 150ms + LIKE 查询；空态/无结果文案
 
@@ -379,10 +380,11 @@
 - [ ] 收藏 Tab：作品卡片（标题/作者/进度）点击 → 关闭弹窗并主窗展开该作品（Tauri `emit` 跨窗口事件）
 - [ ] 历史 Tab：按 `last_opened_at` 倒序，展示阅读进度与完成态
 - [ ] 快捷键速查 Tab：静态内容（对齐 DESIGN §4.2 表格）
+- [ ] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动
 - [ ] 设置生效：字号 scale（紧凑 -1px / 标准 0 / 舒展 +1.5px，重算三档布局）；左右贴边即时切换；Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）
 
 ### Definition of Done
-- [ ] 菜单栏/右键菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅
+- [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅
 - [ ] 检索响应 < 50ms；设置改动即时反映到主微窗
 - [ ] FR-07 完整闭环；主阅读卡片仍维持 Zero-Chrome
 - [ ] `git commit -m "Phase 6 complete: 藏书册二级面板"`
@@ -443,8 +445,7 @@
 | `mark_main_pick_viewed(date_key)` | P2 | 写 | 清除未读提示 |
 | `set_favorite(work_id, bool)` | P4 | 写 | 收藏切换 |
 | `save_scroll_progress(work_id, scroll_top_px, completed?)` | P4 | 写 | 进度保存 |
-| `show_context_menu(kind, x, y)` | P5 | — | 原生右键菜单 |
-| `get_settings` / `set_settings` | P5 | 读写 | 偏好持久化 |
+| `get_settings` / `set_settings` | P5 | 读写 | 偏好持久化（`常用 ▸` 切换与设置页共用） |
 | `list_favorites()` / `list_history()` | P6 | 读 | 藏书册列表 |
 | `search_works(query)` | P6 | 读 | 本地检索 |
 | （事件）`open_work_in_panel` | P6 | emit | 弹窗 → 主窗展开 |
@@ -458,6 +459,7 @@
 - **A2 Kevin Sans 随 Looseleaf 主题分发**：官方手工加载入口 `https://kevintngo.github.io/looseleaf/fonts/kevin-sans.css`；本地离线 App 必须自托管字体文件（P3 任务），并核对源仓库字体授权。
 - **A3 释义字数门禁 = `max(48)`**：以 DATA.md Zod 契约为准（硬门禁 `min(2).max(48)`）；PRD/DESIGN/DATA 行文上限已同步为 48，15 字为策展指引下限。
 - **A6 发布签名 = ad-hoc**：不做 Developer ID 签名与公证；README 写明 Gatekeeper 首启「右键→打开」。
+- **A8 菜单交互 = 菜单栏菜单 + 设置页（操作者确认，2026-11-11）**：微点/卡片不提供右键菜单（右键无响应，抑制 WKWebView 默认上下文菜单）；设置入口收敛为菜单栏图标菜单——`常用 ▸` 快捷切换子菜单（字号三档、左右贴边、聚焦开关）+ 打开藏书册/历史/设置…/手势说明/退出，点击「设置…」直接打开 P6 二级窗口设置 Tab（如同普通桌面 App）。已回改 PRD FR-07、DESIGN §4/§5/§6/§7 与本图 P5/P6。
 
 ### 待决（执行到对应阶段前确认）
 
