@@ -328,6 +328,7 @@
 #### 菜单与托盘（menu.rs）
 - [x] Tauri v2 `TrayIconBuilder` + `Menu`：`常用 ▸` 子菜单（字号三档、左右贴边、聚焦开关，CheckMenuItem 勾选态）、打开藏书册、历史、设置…、手势说明、退出
 - [x] 微点/卡片右键无响应：前端 `contextmenu` 一律 `preventDefault`，抑制 WKWebView 默认上下文菜单
+- [x] 字号三档实时生效（2026-11-11 操作者反馈后从 P6 提前）：WorkBody 档位 spec 派生加偏移（-1/0/+1.5）+ 标题同值；fit-guard 参数化自动回落（舒展档联句放不下→一句一行）；meta 等宽小字固定
 - [x] 无 Dock 图标：启动时 `setActivationPolicy(Accessory)`（dev 裸二进制无 Info.plist 可改，运行时等价实现；打包版可后续补 plist，语义一致）
 
 #### 聚焦遮罩窗（focus.rs）
@@ -346,7 +347,7 @@
 
 ### 实施备注（2026-11-11）
 - 偏好写路径三条（set_settings / 菜单切换 / 拖拽换边）统一经 `settings::broadcast` → `settings:changed` 事件 + 菜单勾选态刷新；停靠边唯一事实来源仍为 dot-anchor.json（Settings DTO 实时并入，不双写）
-- 聚焦深度（轻/深）即时生效；字号 scale 与 Calm 模式仅持久化 + 勾选态，「生效」按 ROADMAP 属 P6 设置页
+- 聚焦深度（轻/深）即时生效；字号 scale 已提前本阶段生效（见上）；Calm 模式仅持久化 + 勾选态，「生效」仍属 P6 设置页
 - 冒烟实测：accessory 策略生效（无 Dock）、托盘+菜单就绪、热区展开/卡片渲染/成键链路正常；托盘菜单 UI-Scripting 不可驱动（Tauri 菜单未暴露 AXMenu），交互验证留人工
 - **P4 遗留观察（非 P5 引入）**：`ignore mismatch` ERROR 高频出现（P4 存档已 532 条）——`set_ignore_cursor_events` 后 `ignoresMouseEvents()` 回读与实际行为不符（实测点击/成键正常），为 P4 诊断项的回读假象，待 P4 人工验证时一并确认
 
@@ -390,7 +391,7 @@
 - [ ] 历史 Tab：按 `last_opened_at` 倒序，展示阅读进度与完成态
 - [ ] 快捷键速查 Tab：静态内容（对齐 DESIGN §4.2 表格）
 - [ ] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动
-- [ ] 设置生效：字号 scale（紧凑 -1px / 标准 0 / 舒展 +1.5px，重算三档布局）；左右贴边即时切换；Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）
+- [ ] 设置生效：~~字号 scale~~（2026-11-11 提前至 P5）、~~左右贴边即时切换~~（P4 拖拽 / P5 菜单已通）；剩余：Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）
 
 ### Definition of Done
 - [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅

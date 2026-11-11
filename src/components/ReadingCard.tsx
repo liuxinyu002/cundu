@@ -37,7 +37,7 @@ import {
 import { swipeCommit } from "../lib/gestures";
 import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
-import { useSettings } from "../stores/useSettings";
+import { useSettings, type FontScale } from "../stores/useSettings";
 import type { LayoutTier, Work } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 
@@ -62,6 +62,10 @@ const DRAG_DAMPING = 0.5;
 const DRAG_TILT_FACTOR = 0.02;
 /** 卡片两侧可拖拽边距把手宽度（覆盖 padding 大部，不侵入正文选择区） */
 const GUTTER_PX = 18;
+
+/** 字号三档偏移（ROADMAP P6 提前至 P5 实施，2026-11-11 操作者反馈：菜单快捷切换需实时生效。
+ *  正文与标题同步偏移；meta/注音等宽小字保持固定。fit-guard 参数化，舒展档放不下联句时自动回落一句一行 */
+const FONT_SCALE_OFFSET: Record<FontScale, number> = { compact: -1, standard: 0, relaxed: 1.5 };
 
 export function ReadingCard() {
   const phase = useReaderMachine((s) => s.phase);
@@ -411,8 +415,10 @@ function WorkBody({
   onNaturalHeight: (h: number) => void;
 }) {
   const tier = work._computed.layout_tier;
-  const spec = TIER_SPEC[tier];
   const reduced = useReducedMotion();
+  // 字号三档（FR-07 常用▸快捷切换）：在档位基准上偏移，正文/标题/联句守卫全部跟随
+  const fontScale = useSettings((s) => s.fontScale);
+  const spec = { ...TIER_SPEC[tier], fontSize: TIER_SPEC[tier].fontSize + FONT_SCALE_OFFSET[fontScale] };
 
   const metaRef = useRef<HTMLDivElement>(null);
   const bodyInnerRef = useRef<HTMLDivElement>(null);
@@ -513,7 +519,7 @@ function WorkBody({
       onNaturalHeight(metaH + bodyNat + spec.padY * 2);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work.id, spec.scroll]);
+  }, [work.id, spec.fontSize, spec.scroll]);
 
   return (
     <motion.div
@@ -532,7 +538,7 @@ function WorkBody({
         {...dragBind()}
         style={{ flex: "0 0 auto", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
-        <MetaBlock ref={metaRef} work={work} />
+        <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} />
       </div>
       <BodyArea work={work} spec={spec} scrollRootRef={scrollRootRef} bodyInnerRef={bodyInnerRef} />
       {sealOn && (
@@ -612,7 +618,8 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
 }
 
 /** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；title 注疏锚定 */
-const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work }>(function MetaBlock({ work }, ref) {
+const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work; fontSize?: number }>(
+  function MetaBlock({ work, fontSize = 16 }, ref) {
   const divider = useInk({
     recipe: metaDividerRecipe,
     params: {},
@@ -635,7 +642,7 @@ const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work }>(function Meta
           style={{
             fontFamily: "var(--cr-font-reading)",
             fontWeight: 600,
-            fontSize: 16,
+            fontSize,
             color: "var(--cr-ink-primary)",
           }}
         >
