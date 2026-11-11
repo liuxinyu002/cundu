@@ -1,8 +1,24 @@
 mod db;
+mod focus;
 mod logging;
+mod menu;
 mod panel;
+mod settings;
 
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use tauri::Manager;
+
+/// 无 Dock 图标（FR-07 / LSUIElement 语义）：dev 裸二进制没有 Info.plist 可改，
+/// 运行时切 Accessory 等价实现——菜单栏常驻、面板点击成键不受影响
+///（NonactivatingPanel 语义独立于 App 激活策略）。
+fn set_accessory_policy() {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    log::info!("activation policy = accessory (no Dock icon)");
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -11,12 +27,15 @@ pub fn run() {
         .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
+            set_accessory_policy();
             if let Ok(dir) = app.path().app_log_dir() {
                 logging::prune_archives(&dir);
             }
             db::init(app.handle())
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             panel::init(app.handle())?;
+            focus::init(app.handle())?;
+            menu::init(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -31,6 +50,11 @@ pub fn run() {
             panel::set_dot_anchor,
             panel::nudge_dot,
             panel::commit_dot_position,
+            settings::get_settings,
+            settings::set_settings,
+            settings::mark_gesture_hint_seen,
+            focus::set_focus,
+            focus::toggle_focus,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

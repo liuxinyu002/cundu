@@ -23,7 +23,7 @@ import * as React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { debug } from "@tauri-apps/plugin-log";
 import { invoke } from "@tauri-apps/api/core";
-import { AnimatePresence, animate, motion, useMotionValue, usePresence } from "motion/react";
+import { AnimatePresence, animate, motion, useMotionValue, usePresence, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
 import { useInk } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -37,6 +37,7 @@ import {
 import { swipeCommit } from "../lib/gestures";
 import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
+import { useSettings } from "../stores/useSettings";
 import type { LayoutTier, Work } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 
@@ -103,6 +104,9 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   const phase = useReaderMachine((s) => s.phase);
   const edge = useReaderMachine((s) => s.edge);
   const pinned = phase === "PINNED";
+  // 系统偏好「减少动态效果」→ 全部动效降级为淡入淡出（FR-10/P7 可访问性）
+  const reduced = useReducedMotion();
+  const hintVisible = useSettings((s) => s.hintVisible);
 
   // 切篇高度过渡目标（px；null = 自然高度，仅首挂载前）
   const [contentH, setContentH] = useState<number | null>(null);
@@ -234,23 +238,36 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       onAnimationComplete={measure}
       /* opacity:1 必须显式声明 —— 复活（快速移出又移回，退场动画中途
          presence 翻回 true）时 exit 已把 opacity 归零，animate 目标若不含
-         opacity 则永远不会拉回 1，卡片隐形（2026-11-06 trace 实证） */
-      initial={{
-        clipPath: edge === "left" ? "inset(0 0 0 100% round 10px)" : "inset(0 100% 0 0 round 10px)",
-        scaleX: 1,
-        opacity: 1,
-      }}
-      animate={{
-        clipPath: edge === "left" ? "inset(0 0 0 0% round 10px)" : "inset(0 0% 0 0 round 10px)",
-        scaleX: 1,
-        opacity: 1,
-        transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
-      }}
-      exit={{
-        scaleX: 0,
-        opacity: 0,
-        transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] },
-      }}
+         opacity 则永远不会拉回 1，卡片隐形（2026-11-06 trace 实证）。
+         reduced：clip-path 揭示降级为淡入（FR-10） */
+      initial={
+        reduced
+          ? { opacity: 0 }
+          : {
+              clipPath: edge === "left" ? "inset(0 0 0 100% round 10px)" : "inset(0 100% 0 0 round 10px)",
+              scaleX: 1,
+              opacity: 1,
+            }
+      }
+      animate={
+        reduced
+          ? { opacity: 1, transition: { duration: 0.22 } }
+          : {
+              clipPath: edge === "left" ? "inset(0 0 0 0% round 10px)" : "inset(0 0% 0 0 round 10px)",
+              scaleX: 1,
+              opacity: 1,
+              transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+            }
+      }
+      exit={
+        reduced
+          ? { opacity: 0, transition: { duration: 0.18 } }
+          : {
+              scaleX: 0,
+              opacity: 0,
+              transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] },
+            }
+      }
       style={{
         position: "relative", // 折角/边距把手/墨框层叠定位基底
         transformOrigin: edge === "left" ? "left center" : "right center", // 贴边镜像展开原点（FR-01）
@@ -295,7 +312,7 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       <motion.div
         initial={false}
         animate={{ height: contentH ?? "auto" }}
-        transition={{ height: { duration: 0.2, ease: [0.25, 1, 0.5, 1] } }}
+        transition={{ height: { duration: reduced ? 0.01 : 0.2, ease: [0.25, 1, 0.5, 1] } }}
         onAnimationComplete={measure}
         style={{ overflow: "hidden" }}
       >
@@ -329,6 +346,29 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
           />
           <DogEar pinned={pinned} onToggle={() => useReaderMachine.getState().togglePin()} />
         </>
+      )}
+      {/* FR-10 首次引导手势提示条：底部低对比度，6s 自动淡出；菜单「手势说明」
+          可重看。绝对定位零布局影响，不改变热区实测矩形 */}
+      {hintVisible && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { delay: 0.3, duration: 0.4 } }}
+          style={{
+            position: "absolute",
+            bottom: 6,
+            left: 0,
+            right: 0,
+            textAlign: "center",
+            fontSize: 11,
+            letterSpacing: "0.05em",
+            color: "var(--cr-ink-muted)",
+            fontFamily: "var(--cr-font-meta)",
+            pointerEvents: "none",
+            zIndex: 4,
+          }}
+        >
+          双指横滑或拖动边距切篇 · P 钉住 · S 收藏 · F 聚焦 · Esc 收起
+        </motion.div>
       )}
     </motion.div>
   );
@@ -372,6 +412,7 @@ function WorkBody({
 }) {
   const tier = work._computed.layout_tier;
   const spec = TIER_SPEC[tier];
+  const reduced = useReducedMotion();
 
   const metaRef = useRef<HTMLDivElement>(null);
   const bodyInnerRef = useRef<HTMLDivElement>(null);
@@ -497,12 +538,16 @@ function WorkBody({
       {sealOn && (
         <motion.div
           key={sealKey}
-          initial={{ opacity: 0, scale: 1.18, rotate: -6 }}
-          animate={{
-            opacity: [0, 0.92, 0.92, 0],
-            scale: [1.18, 1, 1, 0.98],
-            rotate: [-6, -2.5, -2.5, -2.5],
-          }}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 1.18, rotate: -6 }}
+          animate={
+            reduced
+              ? { opacity: [0, 0.92, 0.92, 0] }
+              : {
+                  opacity: [0, 0.92, 0.92, 0],
+                  scale: [1.18, 1, 1, 0.98],
+                  rotate: [-6, -2.5, -2.5, -2.5],
+                }
+          }
           transition={{ duration: 0.9, times: [0, 0.18, 0.55, 1], ease: "easeOut" }}
           onAnimationComplete={() => setSealOn(false)}
           style={{ position: "absolute", left: 6, top: 6, width: 44, height: 44, zIndex: 5, pointerEvents: "none" }}

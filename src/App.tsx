@@ -10,6 +10,7 @@ import {
   BUFFER_PX,
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
+import { useSettings } from "./stores/useSettings";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -38,6 +39,29 @@ export default function App() {
   useEffect(() => {
     useLibrary.getState().loadQueue();
   }, []);
+
+  // 偏好镜像加载 + settings:changed / hint:show 订阅（Phase 5）
+  useEffect(() => {
+    useSettings.getState().init();
+  }, []);
+
+  // 微点/卡片右键无响应（FR-07，A8 决议 2026-11-11）：抑制 WKWebView 默认
+  // 上下文菜单；低频操作一律收归菜单栏原生菜单
+  useEffect(() => {
+    const onCtx = (e: MouseEvent) => e.preventDefault();
+    window.addEventListener("contextmenu", onCtx);
+    return () => window.removeEventListener("contextmenu", onCtx);
+  }, []);
+
+  // FR-10 首次引导：首次展开展示手势提示条（一次性落库）；菜单挂起的
+  // 重看请求（hintPending）在下次展开时兑现
+  const phase = useReaderMachine((s) => s.phase);
+  useEffect(() => {
+    if (phase !== "EXPANDED" && phase !== "PINNED") return;
+    const s = useSettings.getState();
+    if (!s.gestureHintSeen) s.showHint(true);
+    else if (s.hintPending) s.showHint(false);
+  }, [phase]);
 
   // 微点停靠锚点校正（Phase 4 FR-01）：启动时读持久化锚点，左缘则镜像布局；
   // setEdge 在 IDLE 态会同步推送镜像热区到 Rust（修正 Rust 侧右缘默认区域）
@@ -104,7 +128,8 @@ export default function App() {
       const t = e.target as HTMLElement | null;
       if (t && (t.closest("input, textarea, select") || t.isContentEditable)) return;
       if (e.key === "Escape") {
-        // Esc 层级链（DESIGN §4.2）：聚焦模式 → 退聚焦（P5 接入）→ 取消钉住 → 立即收起
+        // Esc 层级链（DESIGN §4.2）：聚焦模式先退聚焦，并取消钉住、立即收起
+        if (m.focusActive) m.setFocus(false);
         if (m.phase === "PINNED" || m.phase === "EXPANDED" || m.phase === "GRACE_EXIT") m.collapse();
         debug(`[key-capture] Escape phase:${m.phase}`);
         return;
@@ -132,8 +157,9 @@ export default function App() {
         return;
       }
       if (key === "f") {
-        // 聚焦遮罩（FR-08）：P5 接入
-        debug(`[key-capture] F phase:${m.phase}（聚焦 P5 接入）`);
+        // 聚焦遮罩（FR-08）：遮罩窗与穿透在 Rust 侧，前端仅镜像态
+        m.toggleFocus();
+        debug(`[key-capture] F focus -> ${!m.focusActive}`);
       }
     };
     window.addEventListener("keydown", onKey);

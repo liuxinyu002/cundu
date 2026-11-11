@@ -25,6 +25,7 @@
 | 档位判据（编译期） | 字数 `<60 → S`，`60–300 → M`，`>300 → L`；总字数门禁 `≤3500` |
 | 切篇手势 | 水平拖拽 `>55px` 且 `\|ΔX\| ≥ 1.4\|ΔY\|`；跟手阻尼 + `≤1.5deg` 微倾角 |
 | 注释气泡 | 最大宽 `180px`，深墨 `#231F20` 底；释义硬门禁 ≤48 字（策展指引 15–48，A3 决议）；`collisionPadding=12`，`delayDuration=80` |
+| 聚焦遮罩（P5） | 轻 `10%` / 深 `18%`（DESIGN 区间中值）；纯 AppKit 窗，层级 = 阅读面板 `level−1`；恒久鼠标穿透；框 = 全屏并集 |
 | 墨迹基线 | `--ll-seed 42` / 笔宽 `1.25px` / 笔压 `1.25` / 曲率 `1.6px` / 主线不透明度 `0.55`；Calm 模式曲率收敛 `0.5` |
 | 快捷键 | `Esc` 退聚焦→取消钉住→收起；`P` 钉住；`S` 收藏；`F` 聚焦；`→/J` `←/K` 切篇 |
 | 每日队列 | `daily_queue` 每日 5 篇（`0` 主推荐 + `1~4`），三体裁均衡轮换，队尾仅结束语 |
@@ -306,7 +307,7 @@
 
 ---
 
-## Phase 5 — 系统集成：菜单、聚焦、多屏与全屏
+## Phase 5 — 系统集成：菜单、聚焦、多屏与全屏 ◐ 代码完成（2026-11-11，人工验证进行中）
 
 *目标：FR-07/08/09/10 落地——菜单栏原生菜单与设置页入口、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
 *依赖：Phase 4*
@@ -325,28 +326,36 @@
 ### Task Checklist
 
 #### 菜单与托盘（menu.rs）
-- [ ] Tauri v2 `TrayIconBuilder` + `Menu`：`常用 ▸` 子菜单（字号三档、左右贴边、聚焦开关，CheckMenuItem 勾选态）、打开藏书册、历史、设置…、手势说明、退出
-- [ ] 微点/卡片右键无响应：前端 `contextmenu` 一律 `preventDefault`，抑制 WKWebView 默认上下文菜单
-- [ ] Info.plist：`LSUIElement = true`（菜单栏常驻、无 Dock 图标）
+- [x] Tauri v2 `TrayIconBuilder` + `Menu`：`常用 ▸` 子菜单（字号三档、左右贴边、聚焦开关，CheckMenuItem 勾选态）、打开藏书册、历史、设置…、手势说明、退出
+- [x] 微点/卡片右键无响应：前端 `contextmenu` 一律 `preventDefault`，抑制 WKWebView 默认上下文菜单
+- [x] 无 Dock 图标：启动时 `setActivationPolicy(Accessory)`（dev 裸二进制无 Info.plist 可改，运行时等价实现；打包版可后续补 plist，语义一致）
 
-#### 聚焦遮罩窗
-- [ ] 独立全屏透明窗口：轻 `8–12%` / 深 `16–20%` 暗化；全程 `set_ignore_cursor_events(true)`
-- [ ] `F` 切换；Rust 侧 `NSEvent` 全局鼠标监听，点击卡片外部自动退出聚焦
-- [ ] 遮罩跨窗口层级验证（在 NSPanel 之下、桌面之上）
+#### 聚焦遮罩窗（focus.rs）
+- [x] 独立全屏透明窗口：**纯 AppKit NSWindow（无 webview）**，轻 `10%` / 深 `18%`（DESIGN 区间中值）；恒久 `setIgnoresMouseEvents(true)`；`CanJoinAllSpaces + FullScreenAuxiliary + Stationary`
+- [x] `F` 切换（前端 `F` 键 → `set_focus`）；Rust 侧 `NSEvent` 全局+本地 `LeftMouseDown` 监听，点击可交互区（卡片∪缓冲带/热区）之外自动退出聚焦
+- [x] 遮罩层级 = `panel.level() - 1`（阅读 NSPanel 之下、普通窗口之上）；遮罩框 = 全部 NSScreen 帧并集
 
 #### 多屏与全屏（panel.rs 扩展）
-- [ ] `NSScreen` 变化通知：热插拔/分辨率/DPI → 重算微点绝对坐标与展开安全区
-- [ ] 显示器拔除 → 回退主屏安全区；自动避让菜单栏与 Dock
-- [ ] 全屏检测完善：多 Spaces、Stage Manager 场景
+- [x] `NSApplicationDidChangeScreenParametersNotification`：热插拔/分辨率/DPI/Dock 显隐 → 重钉微点停靠点 + 遮罩框重算（微点拖拽中跳过，防重钉与松手 commit 互覆）
+- [x] 显示器拔除 → `screens()[0]` 主屏语义天然回退；停靠钳制改用 `visibleFrame`（自动避让菜单栏与 Dock，`nudge_dot` 同步收紧）
+- [x] 多 Spaces / Stage Manager：CanJoinAllSpaces + FullScreenAuxiliary（P1 已置）+ space-changed 诊断日志；场景行为留人工验证
 
 #### 首次引导（FR-10）
-- [ ] 首次展开底部低对比度手势提示条（`--cr-ink-muted`），自动淡出；store flag 一次性；菜单可重看
-- [ ] 系统偏好「减少动态效果」→ 全部动效降级为淡入淡出
+- [x] 首次展开底部低对比度手势提示条（`--cr-ink-muted`，绝对定位零布局影响），6s 自动淡出；`gesture_hint_seen` store flag 一次性；菜单「手势说明」重看（折叠态挂起至下次展开）
+- [x] 系统偏好「减少动态效果」→ Motion `useReducedMotion`：clip-path 揭示降级淡入、收起去 scaleX、切篇高度过渡归零、印章仅淡出（CSS 侧 index.css 已有降级块）
+
+### 实施备注（2026-11-11）
+- 偏好写路径三条（set_settings / 菜单切换 / 拖拽换边）统一经 `settings::broadcast` → `settings:changed` 事件 + 菜单勾选态刷新；停靠边唯一事实来源仍为 dot-anchor.json（Settings DTO 实时并入，不双写）
+- 聚焦深度（轻/深）即时生效；字号 scale 与 Calm 模式仅持久化 + 勾选态，「生效」按 ROADMAP 属 P6 设置页
+- 冒烟实测：accessory 策略生效（无 Dock）、托盘+菜单就绪、热区展开/卡片渲染/成键链路正常；托盘菜单 UI-Scripting 不可驱动（Tauri 菜单未暴露 AXMenu），交互验证留人工
+- **P4 遗留观察（非 P5 引入）**：`ignore mismatch` ERROR 高频出现（P4 存档已 532 条）——`set_ignore_cursor_events` 后 `ignoresMouseEvents()` 回读与实际行为不符（实测点击/成键正常），为 P4 诊断项的回读假象，待 P4 人工验证时一并确认
 
 ### Definition of Done
-- [ ] 聚焦遮罩 100% 穿透（点击穿透至桌面/其他 App 可交互）
-- [ ] 拔外接显示器后微点回主屏、坐标正确；全屏 App 下自动隐藏
-- [ ] 菜单栏菜单为原生毛玻璃 NSMenu（非 HTML）；微点/卡片右键无响应
+*代码已就绪，以下为人工验证清单（2026-11-11 会话结束状态）：*
+- [ ] 聚焦遮罩：`F`/菜单开合、轻/深强度即时生效、100% 穿透（点击穿透至桌面/其他 App 可交互）、点击卡片外自动退出、卡片收起连带退聚焦、`Esc` 单次按压退聚焦+收起
+- [ ] 拔外接显示器后微点回主屏、坐标正确；全屏 App 下微点保持可见可展开（FR-09 决议变更 2026-11-05：不自动隐藏，本条按决议修正）；多 Spaces / Stage Manager 场景
+- [ ] 菜单栏菜单为原生毛玻璃 NSMenu（非 HTML）；`常用 ▸` 三组勾选态与实际状态联动（含拖拽换边后菜单同步）；微点/卡片右键无响应；无 Dock 图标
+- [ ] 首次展开手势提示条出现→6s 淡出；重启不再出现；菜单「手势说明」可重看；系统「减少动态效果」开启后全部动效降级为淡入淡出
 - [ ] `git commit -m "Phase 5 complete: 菜单/聚焦/多屏系统集成"`
 
 ---

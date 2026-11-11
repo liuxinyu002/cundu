@@ -18,12 +18,14 @@
  * （dot-anchor.json）；左右镜像停靠，沿边缘拖拽实时 nudge、松手按百分比提交。
  */
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use block2::RcBlock;
 use objc2_app_kit::{
-    NSEventMask, NSWindowStyleMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSEventMask, NSApplicationDidChangeScreenParametersNotification,
+    NSWindowStyleMask, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelHandle, WebviewWindowExt};
@@ -62,7 +64,7 @@ pub enum Edge {
 }
 
 impl Edge {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Edge::Left => "left",
             Edge::Right => "right",
@@ -180,13 +182,17 @@ struct Region {
 }
 
 pub struct Interaction {
-    panel: PanelHandle<Wry>,
-    window: WebviewWindow<Wry>,
+    /// 层级在阅读 NSPanel 之下、普通窗口之上；焦点遮罩窗也读它定位层级
+    pub(crate) panel: PanelHandle<Wry>,
+    pub(crate) window: WebviewWindow<Wry>,
     region: Mutex<Region>,
     /// 微点停靠锚点（edge + y_ratio；拖拽/换边命令更新，启动时从 store 读入）
     anchor: Mutex<DotAnchor>,
     /// 键窗状态（用于诊断「点击卡片 → 面板成为 key 窗口」链路）
     key_state: Mutex<bool>,
+    /// 微点位置拖拽进行中（nudge→true，commit→false）：屏幕变化通知重钉时
+    /// 不抢拖拽中的窗口（否则松手 commit 与重钉互相覆盖）
+    dot_dragging: AtomicBool,
 }
 
 impl Interaction {
@@ -260,6 +266,19 @@ impl Interaction {
                 log::debug!("key-window -> {is_key} firstResponder={fr}");
             }
         }
+    }
+
+    /// Cocoa 全局坐标（左下原点）→ 当前可交互区命中判定（focus.rs 点击外部
+    /// 退出聚焦用）。点击是点事件，不需要 evaluate() 的 8px 迟滞带。
+    pub fn point_in_region(&self, loc: NSPoint) -> bool {
+        let Ok(region) = self.region.lock() else {
+            return false;
+        };
+        let frame = self.panel.as_panel().frame();
+        let rel_x = loc.x - frame.origin.x;
+        let rel_y = (frame.origin.y + frame.size.height) - loc.y;
+        let [rx, ry, rw, rh] = region.rect;
+        rel_x >= rx && rel_x <= rx + rw && rel_y >= ry && rel_y <= ry + rh
     }
 }
 
@@ -377,15 +396,19 @@ pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
         }),
         anchor: Mutex::new(anchor),
         key_state: Mutex::new(false),
+        dot_dragging: AtomicBool::new(false),
     });
 
     install_mouse_monitors(app);
     install_space_observer(app);
+    install_screen_observer(app);
     Ok(())
 }
 
-/// 包络停靠：锚点边缘（左/右镜像）+ 微点中心距顶 y_ratio 屏高，整体钳制在屏内。
-/// 直接用 Cocoa setFrameOrigin（tauri 的 LogicalPosition 映射在此场景不可靠）。
+/// 包络停靠：锚点边缘（左/右镜像）+ 微点中心距顶 y_ratio 屏高，整体钳制在
+/// 可用安全区（visibleFrame = 全屏减去菜单栏与 Dock）内。直接用 Cocoa
+/// setFrameOrigin（tauri 的 LogicalPosition 映射在此场景不可靠）。
+/// 主屏取 screens()[0]：显示器拔除时 macOS 自动重排主屏 → 天然回退（FR-09）。
 fn position_panel(
     panel: &PanelHandle<Wry>,
     anchor: DotAnchor,
@@ -397,20 +420,21 @@ fn position_panel(
         .next()
         .expect("at least one screen");
     let frame = screen.frame(); // 点单位；主屏 origin=(0,0)
-    let screen_w = frame.size.width;
+    let visible = screen.visibleFrame(); // 自动避让菜单栏与 Dock（P5）
     let screen_h = frame.origin.y + frame.size.height;
     let x = if anchor.edge == Edge::Left {
-        0.0
+        visible.origin.x
     } else {
-        (screen_w - ENVELOPE_W).round()
+        (visible.origin.x + visible.size.width - ENVELOPE_W).round()
     };
     // y_ratio = 微点中心距屏幕底部的比例（与 commit_dot_position 反算同一
     // 约定，2026-11-10 实证修复：原实现按顶部原点换算再回翻，上下整个
     // 镜像——拖到上方换边/重启后跑到下方，持久化值在会话间来回翻转）
     let dot_center_y = (screen_h * anchor.y_ratio).round();
-    let origin_y = (dot_center_y - ENVELOPE_H / 2.0)
-        .round()
-        .clamp(0.0, (screen_h - ENVELOPE_H).max(0.0));
+    let origin_y = (dot_center_y - ENVELOPE_H / 2.0).round().clamp(
+        visible.origin.y,
+        (visible.origin.y + visible.size.height - ENVELOPE_H).max(visible.origin.y),
+    );
     // Cocoa 全局坐标：左下原点，origin_y 即帧原点，无需翻转
     let cocoa_x = x;
     let cocoa_y = origin_y;
@@ -482,10 +506,75 @@ fn install_space_observer(app: &AppHandle<Wry>) {
     std::mem::forget(observer);
 }
 
+/* ---------------- Phase 5：多屏热插拔 / 分辨率变化（FR-09） ---------------- */
+
+/// 屏幕参数变化（热插拔 / 分辨率 / DPI / Dock 显隐）→ 重钉微点停靠点 +
+/// 聚焦遮罩框重算。拔除微点所在屏时 screens()[0] 语义天然回退主屏。
+/// 注：Dock 显隐改变 visibleFrame，同样走本通知。
+fn install_screen_observer(app: &AppHandle<Wry>) {
+    let name: &'static NSNotificationName =
+        unsafe { NSApplicationDidChangeScreenParametersNotification };
+    let app2 = app.clone();
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+        let state = app2.state::<Interaction>();
+        log::info!(
+            "screen-params changed: panel_frame={:?}",
+            state.panel.as_panel().frame()
+        );
+        repin_panel(&app2);
+        crate::focus::update_mask_frame(&app2);
+        let _ = app2.emit("system:screen-changed", ());
+    });
+    // NSApplication 屏幕参数通知走默认通知中心（NSWorkspace 通知才走
+    // workspace 专属中心，两者不可混淆）；重复触发也只是幂等重钉
+    let default_center = objc2_foundation::NSNotificationCenter::defaultCenter();
+    let observer = unsafe {
+        default_center.addObserverForName_object_queue_usingBlock(
+            Some(name),
+            None,
+            None,
+            &block,
+        )
+    };
+    std::mem::forget(observer);
+}
+
+/// 按持久化锚点重钉包络（屏幕变化后的重算入口）。微点拖拽进行中跳过——
+/// 否则重钉用旧锚点覆盖拖拽跟随位置，与松手 commit 互相覆盖。
+fn repin_panel(app: &AppHandle<Wry>) {
+    let state = app.state::<Interaction>();
+    if state.dot_dragging.load(Ordering::SeqCst) {
+        log::debug!("screen change during dot drag: skip repin");
+        return;
+    }
+    let anchor = *state.anchor.lock().unwrap();
+    if let Err(e) = position_panel(&state.panel, anchor) {
+        log::info!("repin failed: {e:?}");
+    }
+}
+
 /* ---------------- Phase 4：微点停靠锚点（FR-01 拖拽与持久化） ---------------- */
 
-fn current_anchor(app: &AppHandle<Wry>) -> DotAnchor {
+pub fn current_anchor(app: &AppHandle<Wry>) -> DotAnchor {
     *app.state::<Interaction>().anchor.lock().unwrap()
+}
+
+/// 仅换边（菜单/设置页路径；拖拽路径走 set_dot_anchor）：复用锚点应用链
+/// （持久化 + 主线程重定位），y_ratio 保持。
+pub fn set_edge_only(app: &AppHandle<Wry>, edge: &str) -> Result<(), String> {
+    let e = match edge {
+        "left" => Edge::Left,
+        "right" => Edge::Right,
+        other => return Err(format!("bad edge {other}")),
+    };
+    let mut a = current_anchor(app);
+    if a.edge == e {
+        return Ok(());
+    }
+    a.edge = e;
+    apply_anchor(app, a);
+    log::info!("edge set: {}", a.edge.as_str());
+    Ok(())
 }
 
 /// 读当前锚点（启动时前端校正镜像布局）
@@ -521,6 +610,8 @@ pub fn set_dot_anchor(
         a.edge.as_str(),
         a.y_ratio
     );
+    // 广播偏好（拖拽换边时同步菜单勾选态与前端镜像）
+    crate::settings::broadcast(&app);
     Ok(a.into())
 }
 
@@ -531,6 +622,9 @@ pub fn nudge_dot(app: AppHandle<Wry>, dy_px: f64) {
     if !dy_px.is_finite() || dy_px == 0.0 {
         return;
     }
+    app.state::<Interaction>()
+        .dot_dragging
+        .store(true, Ordering::SeqCst);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(mtm) = objc2::MainThreadMarker::new() else {
@@ -542,11 +636,14 @@ pub fn nudge_dot(app: AppHandle<Wry>, dy_px: f64) {
             .iter()
             .next()
             .expect("at least one screen");
-        let screen_h = screen.frame().origin.y + screen.frame().size.height;
+        // 钳制在可用安全区（visibleFrame）内，避开菜单栏与 Dock（P5）
+        let visible = screen.visibleFrame();
+        let lo = visible.origin.y + 4.0;
+        let hi = (visible.origin.y + visible.size.height - ENVELOPE_H - 4.0).max(lo);
         let mut f = p.frame();
         // 符号：webview dy 原点在左上（下移为正），AppKit frame 原点在左下
         //（上移为正）——鼠标上移 dy<0 → origin.y 增大 → 窗口上移
-        f.origin.y = (f.origin.y - dy_px).clamp(4.0, screen_h - ENVELOPE_H - 4.0);
+        f.origin.y = (f.origin.y - dy_px).clamp(lo, hi);
         p.setFrameOrigin(NSPoint::new(f.origin.x, f.origin.y));
     });
 }
@@ -565,6 +662,7 @@ pub fn commit_dot_position(app: AppHandle<Wry>) -> Result<AnchorDto, String> {
             return;
         };
         let state = app2.state::<Interaction>();
+        state.dot_dragging.store(false, Ordering::SeqCst);
         let frame = state.panel.as_panel().frame();
         let screen = objc2_app_kit::NSScreen::screens(mtm)
             .iter()

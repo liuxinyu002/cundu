@@ -87,6 +87,12 @@ interface ReaderMachine {
   togglePin: () => void;
   /** 微点停靠边切换（Rust 侧持久化并移动窗口，前端镜像布局） */
   setEdge: (edge: Edge) => void;
+  /** 聚焦模式（FR-08，P5）：遮罩窗由 Rust 管理，此处为前端镜像态。
+   * focus:changed 事件权威同步；setFocus 乐观翻转 + invoke */
+  focusActive: boolean;
+  setFocusActive: (on: boolean) => void;
+  setFocus: (on: boolean) => void;
+  toggleFocus: () => void;
   /** 拖拽生命周期：置 true 时区域扩为全包络并抑制 exit 收起/蓄力；
    *  onForceEnd：拖拽中光标越出窗口（拖拽事件流断供）时的强制结算回调 */
   setDragging: (on: boolean, onForceEnd?: () => void) => void;
@@ -100,6 +106,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   queueIndex: 0,
   rejected: false,
   dragging: false,
+  focusActive: false,
   /** [dev] 最近推送的 region 矩形（devFlags.showHotzoneRect 可视化用，不入持久化） */
   debugRect: null,
 
@@ -193,6 +200,11 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
 
   collapse: () => {
     clearTimers();
+    // 聚焦依附阅读场景：卡片收起即退聚焦（FR-08）。Esc 链已在 App 层先行
+    // 退出（此处 focusActive 已为 false，不重复 invoke）
+    if (get().focusActive) {
+      get().setFocus(false);
+    }
     set({ phase: "IDLE_DOT", rejected: false });
     pushRegion("hotzone", hotzoneRect(get().edge));
   },
@@ -285,6 +297,17 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     if (get().phase === "IDLE_DOT") pushRegion("hotzone", hotzoneRect(edge));
   },
 
+  setFocusActive: (on) => set({ focusActive: on }),
+
+  setFocus: (on) => {
+    set({ focusActive: on });
+    invoke("set_focus", { on }).catch((e) => console.error(e));
+  },
+
+  toggleFocus: () => {
+    get().setFocus(!get().focusActive);
+  },
+
   setDragging: (on, onForceEnd) => {
     if (get().dragging === on) return;
     if (on) {
@@ -360,6 +383,10 @@ export async function initRegionEvents(): Promise<() => void> {
     ),
     listen<{ kind: RegionKind }>("region:exit", (e) =>
       useReaderMachine.getState().exitRegion(e.payload.kind),
+    ),
+    // 聚焦开关（FR-08）：F 键 / 菜单 / 点击外部 / 卡片收起均由 Rust 广播
+    listen<{ active: boolean }>("focus:changed", (e) =>
+      useReaderMachine.getState().setFocusActive(e.payload.active),
     ),
   ]);
 
