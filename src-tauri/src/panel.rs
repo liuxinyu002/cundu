@@ -242,11 +242,11 @@ impl Interaction {
             );
             drop(region);
             let want = !inside;
-            if let Err(e) = self.window.set_ignore_cursor_events(want) {
-                log::error!("set_ignore_cursor_events({want}) FAILED: {e:?}");
-            }
-            // 回读实况：标志与窗口真实穿透态错位时，后续翻转条件将永久失配
-            //（标志说未穿透、窗口实际穿透 → 光标进入也不再解除 → 点击/拖拽全死）
+            // 同步设置穿透：Tauri 的 set_ignore_cursor_events 走事件循环异步消息
+            // （send_user_message），回读与裁决脱节 → ignore mismatch 高频刷屏，且
+            // 切篇后实际穿透态可能错位（面板卡在穿透态 → wheel 双指横滑失效，
+            // 需点击重评估才恢复）。tauri-nspanel 直连 msg_send 同步生效。
+            self.panel.set_ignores_mouse_events(want);
             let actual = self.panel.as_panel().ignoresMouseEvents();
             if actual != want {
                 log::error!(
