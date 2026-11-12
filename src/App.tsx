@@ -167,27 +167,38 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // 触控板双指横滑切篇（FR-04）：wheel deltaX 位移累计 > 55px 且横向主导；
+  // 触控板双指横滑切篇（FR-04）：wheel deltaX 位移累计 > 30px 且横向主导；
   // 垂直滚动（deltaY 主导）不拦截，正文照常滚动。macOS 自然滚动：双指左挥
-  // = deltaX 正 = 下一篇（与拖拽方向相反，与系统滚动语义一致）
+  // = deltaX 正 = 下一篇（与拖拽方向相反，与系统滚动语义一致）。
+  // 阈值 55→30（2026-11-12 操作者反馈：自然 flick 的 deltaX 累计在 20-50px，
+  // 55 需刻意长滑才能到，短滑无响应）
   useEffect(() => {
     let accX = 0;
     let lastT = 0;
     let fired = false;
+    const SWIPE_THRESHOLD_PX = 30;
     const onWheel = (e: WheelEvent) => {
       const m = useReaderMachine.getState();
-      if (m.phase !== "EXPANDED" && m.phase !== "PINNED") return;
+      if (m.phase !== "EXPANDED" && m.phase !== "PINNED") {
+        debug(`[wheel] drop phase=${m.phase} dX=${e.deltaX}`);
+        return;
+      }
       const now = performance.now();
       if (now - lastT > 250) {
         accX = 0; // 距上一事件超 250ms 视为新手势
         fired = false;
       }
       lastT = now;
-      if (fired) return;
+      if (fired) {
+        debug(`[wheel] drop fired dX=${e.deltaX}`);
+        return;
+      }
       if (Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.4) return; // 垂直主导 → 只滚正文
       accX += e.deltaX;
-      if (Math.abs(accX) > 55) {
+      debug(`[wheel] acc accX=${accX} dX=${e.deltaX}`);
+      if (Math.abs(accX) > SWIPE_THRESHOLD_PX) {
         fired = true; // 每手势至多切一篇，手势结束（250ms 无事件）后重新武装
+        debug(`[wheel] FIRE accX=${accX}`);
         if (accX > 0) m.queueNext();
         else m.queuePrev();
       }
