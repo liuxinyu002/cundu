@@ -35,6 +35,7 @@ import {
   stanzaStarRecipe,
 } from "@/lib/ink/recipes/cundu-ink";
 import { swipeCommit } from "../lib/gestures";
+import { devFlags } from "../config/dev";
 import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
 import { useSettings, type FontScale } from "../stores/useSettings";
@@ -530,10 +531,20 @@ function WorkBody({
         flexDirection: "column",
       }}
     >
-      {/* 元信息区可发起切篇拖拽（FR-04）；不参与文本选区，拖拽不误选字 */}
+      {/* 元信息区可发起切篇拖拽（FR-04）；不参与文本选区，拖拽不误选字。
+          dev：绿框标出顶部拖拽热区（outline 不参与布局，不改变 metaH 实测） */}
       <div
         {...dragBind()}
-        style={{ flex: "0 0 auto", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+        style={{
+          flex: "0 0 auto",
+          cursor: "grab",
+          touchAction: "none",
+          userSelect: "none",
+          WebkitUserSelect: "none",
+          ...(import.meta.env.DEV && devFlags.showHotzoneRect
+            ? { outline: "1px dashed rgba(22,163,74,.85)", outlineOffset: 2 }
+            : {}),
+        }}
       >
         <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} />
       </div>
