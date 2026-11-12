@@ -230,6 +230,23 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 切篇补测（2026-11-12）：壳高不变的切换（L→L 等）不触发 RO、高度壳
+  // 也无动画（animate 目标不变）→ onAnimationComplete 不响，切篇时推送的
+  // 预估区域（estimateCardRect 按段落数估算，偷桃 3 段估 140 实际 440）
+  // 永久残留，光标在卡片下半部即被判离开。壳高不等于目标（过渡中）时
+  // 不推（2026-11-10：过渡早期量到中间态致误收），留给 RO/完成回调收敛。
+  useEffect(() => {
+    if (!isPresent) return;
+    const raf = requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      const h = el.getBoundingClientRect().height;
+      if (contentH === null || Math.abs(h - contentH) < 0.5) measure();
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [work?.id, isEnd, isPresent]);
+
   // 完结页无 WorkBody 上报自然高：清上一篇遗留钳高，壳回 auto，
   // 尺寸变化由上方 RO 实测推送（完结页热区错位根因 2026-11-10）
   useEffect(() => {
