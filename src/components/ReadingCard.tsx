@@ -150,8 +150,11 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       if (dir === "next") useReaderMachine.getState().queueNext();
       else if (dir === "prev") useReaderMachine.getState().queuePrev();
     }
-    // 提交后弹回原位（新内容 140ms 淡入 + 200ms 高度过渡覆盖滑入感）；未达阈值回弹
-    animate(dragX, 0, { type: "spring", stiffness: 420, damping: 34 });
+    // 提交后弹回原位（新内容 140ms 淡入 + 200ms 高度过渡覆盖滑入感）；未达阈值回弹。
+    // onComplete 补实测：x/rotate 变换期间 getBoundingClientRect 是外接框（旋转
+    // 抬高、x 偏移），必须在变换归零后测——否则同高切篇（L→L）的高度守卫会
+    // 跳过实测，预估区域（段落数估算）永久残留（2026-11-12 拖拽切篇实录）
+    animate(dragX, 0, { type: "spring", stiffness: 420, damping: 34, onComplete: () => measure() });
     animate(tilt, 0, { duration: 0.18 });
   };
 
