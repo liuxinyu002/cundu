@@ -170,11 +170,13 @@ export default function App() {
   // 触控板双指横滑切篇（FR-04）：wheel deltaX 位移累计 > 30px 且横向主导；
   // 垂直滚动（deltaY 主导）不拦截，正文照常滚动。macOS 自然滚动：双指左挥
   // = deltaX 正 = 下一篇（与拖拽方向相反，与系统滚动语义一致）。
-  // 阈值 55→30（2026-11-12 操作者反馈：自然 flick 的 deltaX 累计在 20-50px，
-  // 55 需刻意长滑才能到，短滑无响应）
+  // 阈值 55→30（2026-11-12 操作者反馈短滑无响应）。重新武装：方向反转即
+  // 新手势（左右连滑无需等待）；同向连续以 150ms 无事件为边界（原 250ms + fired
+  // 阻塞后续事件直到手势完全静止，含动量尾流 → 操作者反馈「须等日志打完才能再滑」）
   useEffect(() => {
     let accX = 0;
     let lastT = 0;
+    let lastSign = 0;
     let fired = false;
     const SWIPE_THRESHOLD_PX = 30;
     const onWheel = (e: WheelEvent) => {
@@ -184,22 +186,26 @@ export default function App() {
         return;
       }
       const now = performance.now();
-      if (now - lastT > 250) {
-        accX = 0; // 距上一事件超 250ms 视为新手势
+      if (now - lastT > 150) {
+        accX = 0; // 同向手势边界：150ms 无事件
         fired = false;
       }
       lastT = now;
-      if (fired) {
-        debug(`[wheel] drop fired dX=${e.deltaX}`);
-        return;
-      }
       if (Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.4) return; // 垂直主导 → 只滚正文
+      const sign = Math.sign(e.deltaX);
+      if (sign !== lastSign) {
+        lastSign = sign;
+        accX = 0; // 方向反转 = 新手势，立即重新武装
+        fired = false;
+      }
+      if (fired) return; // 同一手势至多切一篇（阻住 flick 尾流连切）
       accX += e.deltaX;
-      debug(`[wheel] acc accX=${accX} dX=${e.deltaX}`);
       if (Math.abs(accX) > SWIPE_THRESHOLD_PX) {
-        fired = true; // 每手势至多切一篇，手势结束（250ms 无事件）后重新武装
-        debug(`[wheel] FIRE accX=${accX}`);
-        if (accX > 0) m.queueNext();
+        const dir = accX > 0;
+        accX = 0;
+        fired = true;
+        debug(`[wheel] FIRE dir=${dir ? "next" : "prev"}`);
+        if (dir) m.queueNext();
         else m.queuePrev();
       }
     };
