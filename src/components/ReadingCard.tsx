@@ -249,12 +249,15 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   // 预估区域（estimateCardRect 按段落数估算，偷桃 3 段估 140 实际 440）
   // 永久残留，光标在卡片下半部即被判离开。壳高不等于目标（过渡中）时
   // 不推（2026-11-10：过渡早期量到中间态致误收），留给 RO/完成回调收敛。
+  // 守卫读 offsetHeight（布局高，变换免疫）——getBoundingClientRect 的
+  // 高度在拖拽弹回期间是旋转外接框（≈450 vs 440），会被误判为过渡中
+  // 而跳过（2026-11-12 拖拽切篇实录）。
   useEffect(() => {
     if (!isPresent) return;
     const raf = requestAnimationFrame(() => {
       const el = ref.current;
       if (!el) return;
-      const h = el.getBoundingClientRect().height;
+      const h = el.offsetHeight;
       if (contentH === null || Math.abs(h - contentH) < 0.5) measure();
     });
     return () => cancelAnimationFrame(raf);
