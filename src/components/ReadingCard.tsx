@@ -110,7 +110,6 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   const pinned = phase === "PINNED";
   // 系统偏好「减少动态效果」→ 全部动效降级为淡入淡出（FR-10/P7 可访问性）
   const reduced = useReducedMotion();
-  const hintVisible = useSettings((s) => s.hintVisible);
 
   // 切篇高度过渡目标（px；null = 自然高度，仅首挂载前）
   const [contentH, setContentH] = useState<number | null>(null);
@@ -350,29 +349,6 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
           />
           <DogEar pinned={pinned} onToggle={() => useReaderMachine.getState().togglePin()} />
         </>
-      )}
-      {/* FR-10 首次引导手势提示条：底部低对比度，6s 自动淡出；菜单「手势说明」
-          可重看。绝对定位零布局影响，不改变热区实测矩形 */}
-      {hintVisible && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { delay: 0.3, duration: 0.4 } }}
-          style={{
-            position: "absolute",
-            bottom: 6,
-            left: 0,
-            right: 0,
-            textAlign: "center",
-            fontSize: 11,
-            letterSpacing: "0.05em",
-            color: "var(--cr-ink-muted)",
-            fontFamily: "var(--cr-font-meta)",
-            pointerEvents: "none",
-            zIndex: 4,
-          }}
-        >
-          双指横滑或拖动边距切篇 · P 钉住 · S 收藏 · F 聚焦 · Esc 收起
-        </motion.div>
       )}
     </motion.div>
   );

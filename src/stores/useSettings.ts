@@ -13,6 +13,7 @@
  */
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { debug } from "@tauri-apps/plugin-log";
 import { useReaderMachine } from "./useReaderMachine";
 
 export type FontScale = "compact" | "standard" | "relaxed";
@@ -37,10 +38,8 @@ interface AppSettings {
   inkMode: InkMode;
   gestureHintSeen: boolean;
   loaded: boolean;
-  /** 提示条当前可见（仅卡片展开态渲染） */
+  /** 提示条当前可见（浮窗底缘独立容器，GestureHint 渲染） */
   hintVisible: boolean;
-  /** 折叠态收到重看请求 → 下次展开时显示 */
-  hintPending: boolean;
   init: () => Promise<void>;
   applyDto: (s: SettingsDto) => void;
   setFontScale: (v: FontScale) => void;
@@ -60,7 +59,6 @@ export const useSettings = create<AppSettings>()((set, get) => ({
   gestureHintSeen: false,
   loaded: false,
   hintVisible: false,
-  hintPending: false,
 
   init: async () => {
     try {
@@ -74,10 +72,9 @@ export const useSettings = create<AppSettings>()((set, get) => ({
     await Promise.all([
       listen<SettingsDto>("settings:changed", (e) => get().applyDto(e.payload)),
       listen("hint:show", () => {
-        // 菜单「手势说明」：展开态直接重看，折叠态挂起至下次展开
-        const phase = useReaderMachine.getState().phase;
-        if (phase === "EXPANDED" || phase === "PINNED") get().showHint(false);
-        else set({ hintPending: true });
+        // 菜单「手势说明」：独立容器在浮窗底缘，与卡片展开态解耦，直接滑出
+        debug("[hint] event hint:show received");
+        get().showHint(false);
       }),
     ]);
   },
@@ -114,11 +111,12 @@ export const useSettings = create<AppSettings>()((set, get) => ({
   },
 
   showHint: (mark) => {
+    debug(`[hint] showHint mark=${mark} seen=${get().gestureHintSeen}`);
     if (hintTimer !== null) {
       clearTimeout(hintTimer);
       hintTimer = null;
     }
-    set({ hintVisible: true, hintPending: false });
+    set({ hintVisible: true });
     hintTimer = setTimeout(() => {
       hintTimer = null;
       set({ hintVisible: false });

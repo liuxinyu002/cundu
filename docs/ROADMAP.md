@@ -342,7 +342,7 @@
 - [x] 多 Spaces / Stage Manager：CanJoinAllSpaces + FullScreenAuxiliary（P1 已置）+ space-changed 诊断日志；场景行为留人工验证
 
 #### 首次引导（FR-10）
-- [x] 首次展开底部低对比度手势提示条（`--cr-ink-muted`，绝对定位零布局影响），6s 自动淡出；`gesture_hint_seen` store flag 一次性；菜单「手势说明」重看（折叠态挂起至下次展开）
+- [x] 手势说明提示条（2026-11-11 UI 重构，操作者反馈原内嵌卡片底部遮挡正文）：**独立容器 GestureHint** 从浮窗底缘下方滑出（220ms），6s 后滑回收起；与卡片展开态解耦（折叠态菜单点击也直接滑出）；pointerEvents:none 零裁决影响；首次 flag 一次性；菜单「手势说明」可重看
 - [x] 系统偏好「减少动态效果」→ Motion `useReducedMotion`：clip-path 揭示降级淡入、收起去 scaleX、切篇高度过渡归零、印章仅淡出（CSS 侧 index.css 已有降级块）
 
 ### 实施备注（2026-11-11）

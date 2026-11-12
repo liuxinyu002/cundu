@@ -13,6 +13,7 @@ import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
+import { GestureHint } from "./components/GestureHint";
 
 /**
  * 悬停意图速度过滤（DESIGN §2.2）：平行于边缘（右缘热区）的高速移动
@@ -53,14 +54,12 @@ export default function App() {
     return () => window.removeEventListener("contextmenu", onCtx);
   }, []);
 
-  // FR-10 首次引导：首次展开展示手势提示条（一次性落库）；菜单挂起的
-  // 重看请求（hintPending）在下次展开时兑现
+  // FR-10 首次引导：首次展开展示手势提示条（一次性落库）；菜单「手势说明」
+  // 重看由 useSettings 内 hint:show 监听直接处理（独立容器不依赖卡片展开态）
   const phase = useReaderMachine((s) => s.phase);
   useEffect(() => {
     if (phase !== "EXPANDED" && phase !== "PINNED") return;
-    const s = useSettings.getState();
-    if (!s.gestureHintSeen) s.showHint(true);
-    else if (s.hintPending) s.showHint(false);
+    if (!useSettings.getState().gestureHintSeen) useSettings.getState().showHint(true);
   }, [phase]);
 
   // 微点停靠锚点校正（Phase 4 FR-01）：启动时读持久化锚点，左缘则镜像布局；
@@ -245,6 +244,7 @@ function HotzoneOverlay() {
         >
           <EdgeDot />
           <ReadingCard />
+          <GestureHint />
           <HotzoneOverlay />
         </div>
       </TooltipProvider>
