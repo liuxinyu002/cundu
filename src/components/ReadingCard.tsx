@@ -151,10 +151,8 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
       else if (dir === "prev") useReaderMachine.getState().queuePrev();
     }
     // 提交后弹回原位（新内容 140ms 淡入 + 200ms 高度过渡覆盖滑入感）；未达阈值回弹。
-    // onComplete 补实测：x/rotate 变换期间 getBoundingClientRect 是外接框（旋转
-    // 抬高、x 偏移），必须在变换归零后测——否则同高切篇（L→L）的高度守卫会
-    // 跳过实测，预估区域（段落数估算）永久残留（2026-11-12 拖拽切篇实录）
-    animate(dragX, 0, { type: "spring", stiffness: 420, damping: 34, onComplete: () => measure() });
+    // 实测统一由 measure（变换免疫）在切篇 rAF 补测中完成，弹回期间即可推送准确矩形
+    animate(dragX, 0, { type: "spring", stiffness: 420, damping: 34 });
     animate(tilt, 0, { duration: 0.18 });
   };
 
@@ -202,12 +200,24 @@ function QueueCard({ work, isEnd }: { work: Work | undefined; isEnd: boolean }) 
   // 高度过渡中量到的是旧高/中间态（2026-11-10 日志实锭：切篇第一帧推
   // [206,17,234,440]，与视觉卡片完全错位 → 光标相对裁决域错位 → 误收）。
   // 调用时序：首挂载 mount effect（无动画）+ 高度壳动画完成回调（切篇/档变/字体加载）
+  // + 切篇 rAF 补测（壳高不变的同档切换）
+  //
+  // 变换免疫（2026-11-12 操作者要求：拖拽切篇与按键切篇用同一套计算逻辑）：
+  // 拖拽变换（x 位移 + ≤1.5° 微倾）会污染 getBoundingClientRect——旋转外接框
+  // 抬高高度、x 位移偏移原点，导致实测在弹回期间不可用。旋转绕中心
+  // （transform-origin 50%）→ 外接框中心 = 元素中心；布局尺寸取
+  // offsetWidth/Height、x 位移由 motion value 扣除 → 任何变换时刻都能得到
+  // 无变换布局矩形，三条切篇路径（键盘/双指/gutter 拖拽）统一可靠。
   const measure = () => {
     if (!isPresent) return;
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    refreshCardRect({ x: r.x, y: r.y, width: r.width, height: r.height });
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const x = r.x + r.width / 2 - dragX.get() - w / 2;
+    const y = r.y + r.height / 2 - h / 2;
+    refreshCardRect({ x, y, width: w, height: h });
   };
 
   // 布局兜底（ResizeObserver）：根尺寸变化即实测推送，覆盖无动画路径——
