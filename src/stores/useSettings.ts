@@ -38,8 +38,10 @@ interface AppSettings {
   inkMode: InkMode;
   gestureHintSeen: boolean;
   loaded: boolean;
-  /** 提示条当前可见（浮窗底缘独立容器，GestureHint 渲染） */
+  /** 提示条当前可见（卡片下方抽屉，GestureHint 渲染） */
   hintVisible: boolean;
+  /** 折叠态收到重看请求 → 下次展开时兑现（抽屉依附卡片） */
+  hintPending: boolean;
   init: () => Promise<void>;
   applyDto: (s: SettingsDto) => void;
   setFontScale: (v: FontScale) => void;
@@ -59,6 +61,7 @@ export const useSettings = create<AppSettings>()((set, get) => ({
   gestureHintSeen: false,
   loaded: false,
   hintVisible: false,
+  hintPending: false,
 
   init: async () => {
     try {
@@ -72,9 +75,11 @@ export const useSettings = create<AppSettings>()((set, get) => ({
     await Promise.all([
       listen<SettingsDto>("settings:changed", (e) => get().applyDto(e.payload)),
       listen("hint:show", () => {
-        // 菜单「手势说明」：独立容器在浮窗底缘，与卡片展开态解耦，直接滑出
-        debug("[hint] event hint:show received");
-        get().showHint(false);
+        // 菜单「手势说明」：展开态抽屉直接滑出；折叠态无卡片可依附 → 挂起
+        const phase = useReaderMachine.getState().phase;
+        debug(`[hint] event hint:show received phase=${phase}`);
+        if (phase === "EXPANDED" || phase === "PINNED") get().showHint(false);
+        else set({ hintPending: true });
       }),
     ]);
   },
@@ -116,7 +121,7 @@ export const useSettings = create<AppSettings>()((set, get) => ({
       clearTimeout(hintTimer);
       hintTimer = null;
     }
-    set({ hintVisible: true });
+    set({ hintVisible: true, hintPending: false });
     hintTimer = setTimeout(() => {
       hintTimer = null;
       set({ hintVisible: false });

@@ -40,6 +40,7 @@ import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
 import { useSettings, type FontScale } from "../stores/useSettings";
 import type { LayoutTier, Work } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
+import { GestureHint } from "./GestureHint";
 
 /** DESIGN §3.1 三档排印参数（2026-11-09 调参：字号统一 16，宽度来自 _computed.target_width_px 310/376/400） */
 const TIER_SPEC: Record<
@@ -93,6 +94,9 @@ export function ReadingCard() {
         pointerEvents: dragging ? "none" : undefined,
       }}
     >
+      {/* FR-10 手势说明抽屉：卡片正下方同宽，z 序在卡片之下（先于 AnimatePresence 渲染）。
+          折叠态时包裹层零尺寸且抽屉不显示（hintPending 挂起至下次展开） */}
+      <GestureHint />
       <AnimatePresence>
         {visible && <QueueCard key="queue" work={work} isEnd={isEnd} />}
       </AnimatePresence>
