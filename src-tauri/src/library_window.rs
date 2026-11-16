@@ -30,6 +30,7 @@ fn open(app: &AppHandle<Wry>, tab: &str) -> tauri::Result<()> {
         .build()?;
     log::info!("library window created (tab={tab})");
     let _ = win.set_focus();
+
     Ok(())
 }
 

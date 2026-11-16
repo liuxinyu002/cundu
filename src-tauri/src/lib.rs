@@ -37,6 +37,11 @@ pub fn run() {
             panel::init(app.handle())?;
             focus::init(app.handle())?;
             menu::init(app.handle())?;
+            // 开发辅助：启动即唤出藏书册二级窗口（免点菜单；生产包不受影响，
+            // 与 CUNDU_DEV_AUTOEXPAND 同模式）
+            if std::env::var("CUNDU_DEV_OPEN_LIBRARY").as_deref() == Ok("1") {
+                library_window::open_library(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

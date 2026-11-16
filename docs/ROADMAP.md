@@ -398,6 +398,10 @@
 - [x] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动——useSettings 补 `edge` 镜像 + `setEdge` action（事件驱动，不轮询）；settings:changed 全局广播三窗联动
 - [x] 设置生效：~~字号 scale~~（2026-11-11 提前至 P5）、~~左右贴边即时切换~~（P4 拖拽 / P5 菜单已通）；剩余：Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）——实施：`inkMode` 接入主窗与库窗两处 `InkProvider density={calm}`，走引擎既有 `[data-density=calm]` 降级链（副笔触 recipe ctx.calm 分支 + tokens.css 曲率收敛），设置页切换即时生效且两窗同步
 
+### 实施备注（2026-11-16 修复）
+- **首次实测发现列表区空白（数据正常但不可见）**：looseleaf `Command` root 自带 `h-full`（为 CommandDialog 全屏场景设计），在普通文档流中吃掉父容器全部高度，`flex-1` 列表容器塌缩为 0。修复 = Command 加 `h-auto shrink-0`；另修正 DialogContent 网格模板 `grid-rows-[auto_auto_1fr]→[auto_1fr]`（原三行模板只有两个子元素，Tabs 落在 auto 行拿不到弹性高度）。定位手段：库窗 webview 的 `console.error`/`debug()` 均不入日志文件（后者在副窗疑似被丢弃），最终用 Rust 侧 `win.eval()` 把实测 DOM 尺寸写入画面取证（dialogContent 600px → tabsRoot 508 → tabsContent 444 → favRoot 444 → listBox 0，flex 链完好、唯独 Command `h-full` 占满）
+- dev 辅助：`CUNDU_DEV_OPEN_LIBRARY=1 pnpm tauri dev` 启动即唤出藏书册窗（免点菜单，与 AUTOEXPAND 同模式）；`list_favorites/list_history` 成功/失败路径已有 `debug()` 埋点
+
 ### Definition of Done
 *代码已就绪（tsc 全绿 / vitest 42/42 / cargo test 14/14 / vite build 通过 / dev 启动冒烟无错误），以下为人工验证清单：*
 - [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅；再次唤出切对应 Tab；Esc/右上角 × 关窗

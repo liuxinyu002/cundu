@@ -10,6 +10,13 @@ import "./index.css";
 // 主微窗无 query，走原 App（NSPanel 状态机）。
 const isLibraryWindow = new URLSearchParams(window.location.search).get("view") === "library";
 
+if (isLibraryWindow) {
+  window.addEventListener("error", (e) => console.error("[library-boot] error:", e.message));
+  window.addEventListener("unhandledrejection", (e) =>
+    console.error("[library-boot] rejection:", String(e.reason)),
+  );
+}
+
 // 开发辅助：自动展开/收起循环（仅 Vite dev 生效；生产构建 tree-shake 移除）
 if (import.meta.env.DEV && devFlags.autoExpandLoop) {
   setInterval(() => {

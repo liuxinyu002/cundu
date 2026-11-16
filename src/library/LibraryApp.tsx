@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { debug } from "@tauri-apps/plugin-log";
 import { InkProvider } from "@/lib/ink/react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -99,8 +100,14 @@ function FavoritesTab() {
 
   const loadFavorites = useCallback(() => {
     invoke<LibraryItemDto[]>("list_favorites")
-      .then(setFavorites)
-      .catch((e) => console.error("list_favorites failed:", e));
+      .then((rows) => {
+        debug(`[library] list_favorites rows=${rows.length}`);
+        setFavorites(rows);
+      })
+      .catch((e) => {
+        debug(`[library] list_favorites FAILED: ${String(e)}`);
+        console.error("list_favorites failed:", e);
+      });
   }, []);
 
   useEffect(loadFavorites, [loadFavorites]);
@@ -122,7 +129,7 @@ function FavoritesTab() {
   const list = results ?? favorites;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <Command className="rounded-lg border border-ink/20">
+      <Command className="h-auto shrink-0 rounded-lg border border-ink/20">
         <CommandInput
           placeholder="检索标题、词题、作者或朝代…"
           value={query}
@@ -154,8 +161,12 @@ function HistoryTab() {
   const [items, setItems] = useState<LibraryItemDto[] | null>(null);
   useEffect(() => {
     invoke<LibraryItemDto[]>("list_history")
-      .then(setItems)
+      .then((rows) => {
+        debug(`[library] list_history rows=${rows.length}`);
+        setItems(rows);
+      })
       .catch((e) => {
+        debug(`[library] list_history FAILED: ${String(e)}`);
         console.error("list_history failed:", e);
         setItems([]);
       });
@@ -323,7 +334,7 @@ export default function LibraryApp() {
         <Dialog open modal={false} onOpenChange={(o) => !o && getCurrentWindow().close()}>
           <DialogContent
             showCloseButton
-            className="grid h-[calc(100vh-2rem)] max-w-none grid-rows-[auto_auto_1fr] overflow-hidden"
+            className="grid h-[calc(100vh-2rem)] max-w-none grid-rows-[auto_1fr] overflow-hidden"
           >
             <header>
               <h1 className="font-hand text-lg text-ink">藏书册与阅读足迹</h1>
