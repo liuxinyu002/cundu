@@ -361,7 +361,7 @@
 
 ---
 
-## Phase 6 — 藏书册二级面板与设置生效
+## Phase 6 — 藏书册二级面板与设置生效 ◐ 代码完成（2026-11-16，人工验证待进行）
 
 *目标：菜单唤出「藏书册与阅读足迹」二级窗口——收藏列表、阅读进度、快捷键速查、设置四 Tab + 毫秒级本地检索；全部设置项即时生效。*
 *依赖：Phase 5*
@@ -374,28 +374,34 @@
 - 设置生效闭环：字号缩放动态重算布局、贴边切换、Sketch/Calm 墨迹密度
 
 ### IPC
-- `list_favorites()`、`list_history()`（含进度与时间）
-- `search_works(query)`（标题/词题/作者/朝代，120 行级 LIKE 足够毫秒响应，不引入 FTS）
-- `get_settings` / `set_settings`（若 P5 未完成则在此完成）
+- `list_favorites()`、`list_history()`（含进度与时间）——已实施，共用 `LibraryItemDto`（作品摘要 + user_work_state 左联，无状态行归零）
+- `search_works(query)`（标题/词题/作者/朝代，120 行级 LIKE 足够毫秒响应，不引入 FTS）——已实施，空查询返回空集
+- `get_settings` / `set_settings`（P5 已完成）
+
+### Rust 接线（实施新增）
+- `library_window.rs`：`open_library/history/settings` 三入口——窗口不存在则 `WebviewWindowBuilder` 创建（label `library`，普通窗口、居中、可缩放），已存在则 show+focus；`panel.rs` 仅转 `main` 为 NSPanel，库窗不受影响
+- `menu.rs`：`open_*` 菜单项从 emit 占位改为直唤二级窗口
+- Rust 单测 +3：favorites 过滤排序 / history 倒序 / search 四列命中与空查询（14/14 全绿）
 
 ### Task Checklist
 
 #### 二级窗口与组件
-- [ ] LibraryDialog 独立 WebView 窗口（普通窗口样式、居中弹出）；仅从菜单栏菜单唤出，入口项定位对应 Tab（藏书册/历史/设置）
-- [ ] `npx shadcn@latest add @looseleaf/dialog @looseleaf/tabs @looseleaf/command @looseleaf/radio-group @looseleaf/switch`（源码入库；安装后执行 P3 的 `--ll-*` 覆写守护复核 Token）
-- [ ] Tab 激活态：预绘制下划线 `stroke-dashoffset` 运笔显影 200ms（零重排，DESIGN §6.1 原则 4）
-- [ ] 检索过滤：防抖 150ms + LIKE 查询；空态/无结果文案
+- [x] LibraryDialog 独立 WebView 窗口（普通窗口样式、居中弹出）；仅从菜单栏菜单唤出，入口项定位对应 Tab（藏书册/历史/设置）——实施：Rust 侧 `library_window.rs` 直唤（普通可激活窗口 640×660，非 NSPanel）；目标 Tab 首次创建经 URL query（`?view=library&tab=…`）注入规避加载窗口期事件丢失，已存在则 show+focus + `library:navigate` 事件切换；`main.tsx` 按 query 双窗口路由（库窗渲染 `src/library/LibraryApp.tsx`，主微窗不受影响）
+- [x] `npx shadcn@latest add @looseleaf/dialog @looseleaf/tabs @looseleaf/command @looseleaf/radio-group @looseleaf/switch`（源码入库；安装后执行 P3 的 `--ll-*` 覆写守护复核 Token）——批量安装遭网络超时中断改逐个安装；dialog/command 携带的 paper/tape 已存在文件仅增 `"use client"` 头；index.css 零 diff，守护快照 10/10 全绿；另带出 button/kbd/separator/spinner/icon/mascot 依赖组件；tsconfig target/lib 升 ES2021（spinner-ink 用 replaceAll）
+- [x] Tab 激活态：预绘制下划线 `stroke-dashoffset` 运笔显影 200ms（零重排，DESIGN §6.1 原则 4）——tabs-ink recipe 自带，直接使用
+- [x] 检索过滤：防抖 150ms + LIKE 查询；空态/无结果文案——`search_works` 空查询内部守卫返回空集（单测覆盖），UI 空查询回退收藏列表
 
 #### 功能接线
-- [ ] 收藏 Tab：作品卡片（标题/作者/进度）点击 → 关闭弹窗并主窗展开该作品（Tauri `emit` 跨窗口事件）
-- [ ] 历史 Tab：按 `last_opened_at` 倒序，展示阅读进度与完成态
-- [ ] 快捷键速查 Tab：静态内容（对齐 DESIGN §4.2 表格）
-- [ ] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动
-- [ ] 设置生效：~~字号 scale~~（2026-11-11 提前至 P5）、~~左右贴边即时切换~~（P4 拖拽 / P5 菜单已通）；剩余：Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）
+- [x] 收藏 Tab：作品卡片（标题/作者/进度）点击 → 关闭弹窗并主窗展开该作品（Tauri `emit` 跨窗口事件）——`open_work_in_panel` 事件；主窗把作品插到当前游标后（不重复入队、游标指向它并展开；队列顺序完整保留，展开不误清主推荐未读提示）；历史 Tab 同链路
+- [x] 历史 Tab：按 `last_opened_at` 倒序，展示阅读进度与完成态——无总高不可算百分比，以「已读完」完成态徽标 + 最近打开时间呈现
+- [x] 快捷键速查 Tab：静态内容（对齐 DESIGN §4.2 表格）
+- [x] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动——useSettings 补 `edge` 镜像 + `setEdge` action（事件驱动，不轮询）；settings:changed 全局广播三窗联动
+- [x] 设置生效：~~字号 scale~~（2026-11-11 提前至 P5）、~~左右贴边即时切换~~（P4 拖拽 / P5 菜单已通）；剩余：Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）——实施：`inkMode` 接入主窗与库窗两处 `InkProvider density={calm}`，走引擎既有 `[data-density=calm]` 降级链（副笔触 recipe ctx.calm 分支 + tokens.css 曲率收敛），设置页切换即时生效且两窗同步
 
 ### Definition of Done
-- [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅
-- [ ] 检索响应 < 50ms；设置改动即时反映到主微窗
+*代码已就绪（tsc 全绿 / vitest 42/42 / cargo test 14/14 / vite build 通过 / dev 启动冒烟无错误），以下为人工验证清单：*
+- [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅；再次唤出切对应 Tab；Esc/右上角 × 关窗
+- [ ] 检索响应 < 50ms；设置改动即时反映到主微窗（字号/贴边/聚焦深度/Calm 墨迹密度，且菜单勾选态同步）
 - [ ] FR-07 完整闭环；主阅读卡片仍维持 Zero-Chrome
 - [ ] `git commit -m "Phase 6 complete: 藏书册二级面板"`
 

@@ -119,16 +119,10 @@ fn handle_menu_event(app: &AppHandle<Wry>, id: &str) {
         "focus_toggle" => {
             crate::focus::set_focus_state(app, !crate::focus::is_active(app));
         }
-        // P6 二级窗口接线占位：菜单项先建，点击仅广播事件
-        "open_library" => {
-            let _ = app.emit("menu:open-library", ());
-        }
-        "open_history" => {
-            let _ = app.emit("menu:open-history", ());
-        }
-        "open_settings" => {
-            let _ = app.emit("menu:open-settings", ());
-        }
+        // P6 接线：菜单项在 Rust 侧直接唤出二级窗口（目标 Tab 经 URL query 首注入）
+        "open_library" => crate::library_window::open_library(app),
+        "open_history" => crate::library_window::open_history(app),
+        "open_settings" => crate::library_window::open_settings(app),
         "gesture_hint" => {
             let _ = app.emit("hint:show", ());
         }

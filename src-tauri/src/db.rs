@@ -613,6 +613,129 @@ pub fn save_scroll_progress(
     db_save_scroll_progress(&conn, &work_id, scroll_top_px, read_completed)
 }
 
+/* ---------------- Phase 6：藏书册列表与本地检索 ----------------
+ *
+ * list_favorites / list_history / search_works 共用 LibraryItemDto：
+ * 作品摘要 + user_work_state 左联（无状态行 = 从未读过，字段归零）。
+ * 检索为 120 行级 LIKE（标题/词题/作者/朝代），毫秒响应不引入 FTS。
+ */
+
+#[derive(Serialize)]
+pub struct LibraryItemDto {
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub era_or_period: Option<String>,
+    pub category: String,
+    pub layout_tier: String,
+    pub char_count: i64,
+    pub is_favorite: bool,
+    pub favorited_at: Option<String>,
+    pub scroll_top_px: f64,
+    pub read_completed: bool,
+    pub last_opened_at: Option<String>,
+}
+
+const LIBRARY_ITEM_SELECT: &str = "SELECT w.id, w.title, w.subtitle, w.author, w.era_or_period,
+    w.category, w.layout_tier, w.char_count,
+    COALESCE(s.is_favorite, 0), s.favorited_at,
+    COALESCE(s.scroll_top_px, 0), COALESCE(s.read_completed, 0), s.last_opened_at
+    FROM works w LEFT JOIN user_work_state s ON s.work_id = w.id";
+
+fn row_to_library_item(r: &rusqlite::Row) -> rusqlite::Result<LibraryItemDto> {
+    Ok(LibraryItemDto {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        subtitle: r.get(2)?,
+        author: r.get(3)?,
+        era_or_period: r.get(4)?,
+        category: r.get(5)?,
+        layout_tier: r.get(6)?,
+        char_count: r.get(7)?,
+        is_favorite: r.get::<_, i64>(8)? != 0,
+        favorited_at: r.get(9)?,
+        scroll_top_px: r.get(10)?,
+        read_completed: r.get::<_, i64>(11)? != 0,
+        last_opened_at: r.get(12)?,
+    })
+}
+
+pub(crate) fn db_list_favorites(conn: &Connection) -> Result<Vec<LibraryItemDto>, String> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "{LIBRARY_ITEM_SELECT} WHERE COALESCE(s.is_favorite, 0) = 1
+             ORDER BY s.favorited_at DESC, w.id ASC"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], row_to_library_item)
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_favorites(lib: State<Library>) -> Result<Vec<LibraryItemDto>, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_list_favorites(&conn)
+}
+
+pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<LibraryItemDto>, String> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "{LIBRARY_ITEM_SELECT} WHERE s.last_opened_at IS NOT NULL
+             ORDER BY s.last_opened_at DESC"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], row_to_library_item)
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_history(lib: State<Library>) -> Result<Vec<LibraryItemDto>, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_list_history(&conn)
+}
+
+/// 本地检索（FR-07）：标题/词题/作者/朝代四列 LIKE；空查询返回空集
+///（藏书册全量列表走 list_favorites，检索栏只在输入时过滤）。
+pub(crate) fn db_search_works(
+    conn: &Connection,
+    query: &str,
+) -> Result<Vec<LibraryItemDto>, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(vec![]); // 空查询返回空集（全量列表走 list_favorites）
+    }
+    let q = format!("%{trimmed}%");
+    let mut stmt = conn
+        .prepare(&format!(
+            "{LIBRARY_ITEM_SELECT}
+             WHERE w.title LIKE ?1 OR COALESCE(w.subtitle, '') LIKE ?1
+                OR w.author LIKE ?1 OR COALESCE(w.era_or_period, '') LIKE ?1
+             ORDER BY w.category ASC, w.char_count ASC"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![q], row_to_library_item)
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn search_works(
+    lib: State<Library>,
+    query: String,
+) -> Result<Vec<LibraryItemDto>, String> {
+    if query.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_search_works(&conn, &query)
+}
+
 /* ---------------- 单测：队列轮换 / 体裁均衡 / 近 14 日不重复 ----------------
  * 以随包分发库（dev 构建期路径）为准，注入连续 date_key 模拟 3 天与 12 天，
  * 不触碰真实系统时钟。 */
@@ -899,5 +1022,71 @@ mod tests {
     fn scroll_progress_unknown_work_rejected() {
         let conn = state_conn();
         assert!(db_save_scroll_progress(&conn, "nope", 1.0, None).is_err());
+    }
+
+    /* ---------------- Phase 6：藏书册列表 / 检索 ---------------- */
+
+    /// 完整 works 列联测试库：三体裁样本 + 部分用户状态
+    fn library_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE works (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT,
+                author TEXT NOT NULL, era_or_period TEXT, category TEXT NOT NULL,
+                layout_tier TEXT NOT NULL, char_count INTEGER NOT NULL,
+                content_hash TEXT NOT NULL
+            );
+             CREATE TABLE user_work_state (
+                work_id TEXT PRIMARY KEY REFERENCES works(id),
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                favorited_at DATETIME,
+                scroll_top_px REAL NOT NULL DEFAULT 0,
+                read_completed INTEGER NOT NULL DEFAULT 0,
+                last_opened_at DATETIME,
+                saved_content_hash TEXT
+             );
+             INSERT INTO works (id, title, subtitle, author, era_or_period, category, layout_tier, char_count, content_hash) VALUES
+                ('p1', '静夜思', NULL, '李白', '唐', 'poem', 'S', 20, 'h1'),
+                ('s1', '记承天寺夜游', '苏轼小品', '苏轼', '宋', 'prose', 'M', 85, 'h2'),
+                ('g1', '狐友', NULL, '纪昀', '清', 'story', 'L', 405, 'h3');
+             INSERT INTO user_work_state (work_id, is_favorite, favorited_at, scroll_top_px, read_completed, last_opened_at, saved_content_hash) VALUES
+                ('p1', 1, '2026-11-15 08:00:00', 0.0, 1, '2026-11-15 08:00:00', 'h1'),
+                ('g1', 0, NULL, 120.5, 0, '2026-11-14 21:00:00', 'h3');",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn favorites_only_and_ordered() {
+        let conn = library_conn();
+        let favs = db_list_favorites(&conn).unwrap();
+        assert_eq!(favs.len(), 1);
+        assert_eq!(favs[0].id, "p1");
+        assert!(favs[0].is_favorite && favs[0].favorited_at.is_some());
+    }
+
+    #[test]
+    fn history_sorted_by_last_opened() {
+        let conn = library_conn();
+        let hist = db_list_history(&conn).unwrap();
+        // 只含打开过的作品，p1 晚于 g1 倒序在前
+        let ids: Vec<&str> = hist.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, vec!["p1", "g1"]);
+        assert_eq!(hist[1].scroll_top_px, 120.5);
+        assert!(hist[1].favorited_at.is_none());
+    }
+
+    #[test]
+    fn search_matches_title_subtitle_author_era() {
+        let conn = library_conn();
+        assert_eq!(db_search_works(&conn, "静夜").unwrap().len(), 1);
+        assert_eq!(db_search_works(&conn, "苏轼").unwrap().len(), 1, "词题副标命中");
+        assert_eq!(db_search_works(&conn, "宋").unwrap().len(), 1, "朝代命中");
+        assert_eq!(db_search_works(&conn, "狐").unwrap()[0].id, "g1");
+        // 空查询返回空集（全量列表走 list_favorites）
+        assert!(db_search_works(&conn, "").unwrap().is_empty());
+        assert!(db_search_works(&conn, "  ").unwrap().is_empty());
+        assert!(db_search_works(&conn, "不存在").unwrap().is_empty());
     }
 }

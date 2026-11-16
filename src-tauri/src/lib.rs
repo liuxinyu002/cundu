@@ -1,5 +1,6 @@
 mod db;
 mod focus;
+mod library_window;
 mod logging;
 mod menu;
 mod panel;
@@ -46,6 +47,9 @@ pub fn run() {
             db::mark_main_pick_viewed,
             db::set_favorite,
             db::save_scroll_progress,
+            db::list_favorites,
+            db::list_history,
+            db::search_works,
             panel::get_dot_anchor,
             panel::set_dot_anchor,
             panel::nudge_dot,

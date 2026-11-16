@@ -11,6 +11,7 @@ import {
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
+import type { Work } from "./types/work";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -43,6 +44,46 @@ export default function App() {
   // 偏好镜像加载 + settings:changed / hint:show 订阅（Phase 5）
   useEffect(() => {
     useSettings.getState().init();
+  }, []);
+
+  // 藏书册二级窗口 → 主窗展开（Phase 6，open_work_in_panel 事件表见 ROADMAP §6）：
+  // 把目标作品插到当前游标之后（不重复入队），游标指向它并展开；原队列
+  // 顺序完整保留（下一篇 = 原下一篇，上一篇 = 原上一篇）。展开不触发
+  // markMainViewed（游标 ≥1，主推荐未读提示不被误清）。
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let disposed = false;
+    import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<string>("open_work_in_panel", async (e) => {
+        const workId = e.payload;
+        try {
+          const work = await invoke<Work>("get_work", { id: workId });
+          const lib = useLibrary.getState();
+          const existing = lib.works.findIndex((w) => w.id === workId);
+          if (existing >= 0) {
+            useReaderMachine.setState({ queueIndex: existing });
+          } else {
+            const qi = useReaderMachine.getState().queueIndex;
+            const at = Math.min(qi + 1, lib.works.length); // 队尾结束语页则追加
+            useLibrary.setState({
+              works: [...lib.works.slice(0, at), work, ...lib.works.slice(at)],
+            });
+            useReaderMachine.setState({ queueIndex: at });
+          }
+          void lib.fetchState(workId);
+          useReaderMachine.getState().expand();
+        } catch (err) {
+          console.error("open_work_in_panel failed:", err);
+        }
+      }),
+    ).then((unFn) => {
+      if (disposed) unFn();
+      else un = unFn;
+    });
+    return () => {
+      disposed = true;
+      un?.();
+    };
   }, []);
 
   // 微点/卡片右键无响应（FR-07，A8 决议 2026-11-11）：抑制 WKWebView 默认
@@ -248,10 +289,14 @@ function HotzoneOverlay() {
   );
 }
 
+  // Calm 模式生效（P6 设置闭环末项）：墨迹密度收敛——副笔触隐藏
+  // （recipe ctx.calm 分支）+ 曲率收敛 0.5（tokens.css [data-density=calm]）
+  const inkMode = useSettings((s) => s.inkMode);
+
   return (
     /* InkProvider：@looseleaf 墨迹引擎全局作用域（ROADMAP P3）；
        TooltipProvider：注疏气泡 delayDuration=80（DESIGN §6.2） */
-    <InkProvider tier="lo">
+    <InkProvider tier="lo" density={inkMode === "calm" ? "calm" : undefined}>
       <TooltipProvider delayDuration={80}>
         <div
           style={{

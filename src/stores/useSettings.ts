@@ -34,6 +34,8 @@ const HINT_AUTO_HIDE_MS = 6000;
 
 interface AppSettings {
   fontScale: FontScale;
+  /** 停靠边镜像（dot-anchor 为唯一事实来源，settings:changed 实时并入） */
+  edge: "left" | "right";
   focusDepth: FocusDepth;
   inkMode: InkMode;
   gestureHintSeen: boolean;
@@ -45,6 +47,8 @@ interface AppSettings {
   init: () => Promise<void>;
   applyDto: (s: SettingsDto) => void;
   setFontScale: (v: FontScale) => void;
+  /** 贴边切换（P6 设置页）：写路径与菜单/拖拽同源（dot-anchor 唯一事实来源） */
+  setEdge: (v: "left" | "right") => void;
   setFocusDepth: (v: FocusDepth) => void;
   setInkMode: (v: InkMode) => void;
   /** 显示提示条；mark=true 时落库一次性标记（首次引导） */
@@ -56,6 +60,7 @@ let hintTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useSettings = create<AppSettings>()((set, get) => ({
   fontScale: "standard",
+  edge: "right",
   focusDepth: "light",
   inkMode: "sketch",
   gestureHintSeen: false,
@@ -87,6 +92,7 @@ export const useSettings = create<AppSettings>()((set, get) => ({
   applyDto: (s) => {
     set({
       fontScale: s.font_scale,
+      edge: s.edge,
       focusDepth: s.focus_depth,
       inkMode: s.ink_mode,
       gestureHintSeen: s.gesture_hint_seen,
@@ -98,6 +104,12 @@ export const useSettings = create<AppSettings>()((set, get) => ({
     set({ fontScale: v }); // 乐观更新；settings:changed 回填
     invoke("set_settings", { fontScale: v }).catch((e) =>
       console.error("set_settings failed:", e),
+    );
+  },
+
+  setEdge: (v) => {
+    invoke("set_settings", { edge: v }).catch((e) =>
+      console.error("set_settings(edge) failed:", e),
     );
   },
 
