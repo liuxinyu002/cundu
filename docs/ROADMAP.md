@@ -245,6 +245,7 @@
 
 #### 滚动
 - [x] scroll-area：`@looseleaf/scroll-area`（Radix overlay，absolute 定位零布局宽度防折行重排）；平时隐形悬停/滚动时浮现（Radix hover 型）
+  - **2026-11-23 修复（操作者反馈：滑块与文字重叠）**：looseleaf 原实现为 10px 轨道 absolute 叠在 Viewport 右缘上，长行末字被压。改为 flex 行布局——Viewport `flex-1` + 滑块独立 `w-[6px]` 槽位（`style position:static` 解除 Radix 强制 absolute，消费方 style 展开在其后可覆写），滑块完全移出正文列；`type="scroll"`（DESIGN：平时隐形滚动时浮现，原 hover 型悬停正文即常显）。槽位永久保留 → 显隐零 Reflow；文本列宽 = 净宽−6 与 fit-guard `usableW` 精确一致（诗类零折行前提不变）。实测（eval 几何探针）：`vp 右缘 394 = sb 左缘 394` 零重叠，`hidden→visible→hidden` 状态链正确，滚动功能无损。注：type=scroll 下静止时滑块不可见，直接抓拖滑块不再是常规交互（触控板滚动为主路径）
 - [x] 滚动实时进度按作品 ID 暂存内存（`scrollMemory` Map，P4 落 `save_scroll_progress`）
 
 #### Testing

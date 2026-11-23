@@ -812,7 +812,7 @@ function BodyArea({
   if (!spec.scroll) return inner;
   return (
     <div ref={scrollRootRef} style={{ flex: "0 1 auto", minHeight: 0 }}>
-      <ScrollArea className="h-full">{inner}</ScrollArea>
+      <ScrollArea type="scroll" className="h-full">{inner}</ScrollArea>
     </div>
   );
 }
