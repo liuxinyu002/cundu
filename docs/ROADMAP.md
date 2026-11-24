@@ -245,7 +245,10 @@
 
 #### 滚动
 - [x] scroll-area：`@looseleaf/scroll-area`（Radix overlay，absolute 定位零布局宽度防折行重排）；平时隐形悬停/滚动时浮现（Radix hover 型）
-  - **2026-11-23 修复（操作者反馈：滑块与文字重叠）**：looseleaf 原实现为 10px 轨道 absolute 叠在 Viewport 右缘上，长行末字被压。改为 flex 行布局——Viewport `flex-1` + 滑块独立 `w-[6px]` 槽位（`style position:static` 解除 Radix 强制 absolute，消费方 style 展开在其后可覆写），滑块完全移出正文列；`type="scroll"`（DESIGN：平时隐形滚动时浮现，原 hover 型悬停正文即常显）。槽位永久保留 → 显隐零 Reflow；文本列宽 = 净宽−6 与 fit-guard `usableW` 精确一致（诗类零折行前提不变）。实测（eval 几何探针）：`vp 右缘 394 = sb 左缘 394` 零重叠，`hidden→visible→hidden` 状态链正确，滚动功能无损。注：type=scroll 下静止时滑块不可见，直接抓拖滑块不再是常规交互（触控板滚动为主路径）
+  - **2026-11-23 修复（操作者反馈：滑块与文字重叠）**：looseleaf 原实现为 10px 轨道 absolute 叠在 Viewport 右缘上，长行末字被压。改为 flex 行布局——Viewport `flex-1` + 滑块独立 `w-[6px]` 槽位（`style position:static` 解除 Radix 强制 absolute），滑块完全移出正文列；`type="scroll"`（DESIGN：平时隐形滚动时浮现，原 hover 型悬停正文即常显）。文本列宽 = 净宽−6 与 fit-guard `usableW` 精确一致（诗类零折行前提不变）。实测（eval 几何探针）：`vp 右缘 394 = sb 左缘 394` 零重叠，滚动功能无损
+  - **2026-11-24 二轮修复（操作者反馈：①滚动时正文中间出现黑色竖线；②滑块显隐时正文排版重新分配）**：
+    - ② reflow 根因 = Radix `type=scroll` 状态机经 `Presence present={state!=="hidden"}` 在静止超时后**卸载滚动条元素**（探针实测 `sbMounted=true→vpW=326 / sbMounted=false→vpW=332`，`scrollH` 460→437），flex 槽位随元素消失 → 正文列宽来回变 → 折行重排。修复 = `<ScrollBar forceMount />` 元素常驻 + `data-[state=hidden]:opacity-0` 静态兑底（tw-animate `--animate-out` fill-mode 默认 none，动画播完会闪回 opacity 1，必须显式 opacity 类）；显隐仍由 data-state + animate-in/out 过渡，槽位真正永久保留 → 零重排
+    - ① 黑线根因 = `scrollTrackRecipe` rest 层的 alpha 0.4 **全高轨道线**随滚动浮现于正文右缘（非滑块本身；thumb 已上一轮降为浅墨 0.45）。DESIGN §6.2 与 P2 原生基准均为「滑块」浮现，原生 overlay 滚动条无轨道线 → track rest 层改为不画线，滚动中仅剩浅墨滑块短段。定位手段：用户截图逐列暗像素分析（x=397 孤立竖线）+ 全图亮度直方图（thumb 区中位亮度 249 = 截图时刻滑块已隐，印证槽位稳定）；另排除正文文字列误检（OCR 定位文字笔画列）
 - [x] 滚动实时进度按作品 ID 暂存内存（`scrollMemory` Map，P4 落 `save_scroll_progress`）
 
 #### Testing

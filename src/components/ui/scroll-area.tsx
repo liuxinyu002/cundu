@@ -41,7 +41,10 @@ function ScrollArea({
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
-      {vertical ? <ScrollBar /> : null}
+      {/* forceMount：Radix Presence 在 type=scroll 静止超时会卸载滚动条元素，
+          flex 槽位随之消失 → 正文列宽 326↔332 来回变 → 折行重排（2026-11-24
+          操作者反馈「排版重新分配」）。常驻槽位 + data-state 控制透明度显隐。 */}
+      {vertical ? <ScrollBar forceMount /> : null}
       {orientation !== "vertical" ? <ScrollBar orientation="horizontal" /> : null}
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
@@ -67,7 +70,7 @@ function ScrollBar({
       {...(track.node ? track.hostProps : {})}
       style={{ position: orientation === "vertical" ? "static" : undefined }}
       className={cn(
-        "isolate flex touch-none p-px transition-colors select-none forced-colors:outline-0! data-[state=hidden]:animate-out data-[state=hidden]:fade-out-0 data-[state=visible]:animate-in data-[state=visible]:fade-in-0",
+        "isolate flex touch-none p-px transition-colors select-none forced-colors:outline-0! data-[state=hidden]:animate-out data-[state=hidden]:fade-out-0 data-[state=hidden]:opacity-0 data-[state=visible]:animate-in data-[state=visible]:fade-in-0",
         orientation === "vertical" && "h-full w-[6px] shrink-0", /* = VERTICAL_GUTTER_PX，字面量供 Tailwind 采集 */
         orientation === "horizontal" && "h-2.5 flex-col border-t border-t-transparent",
         className
