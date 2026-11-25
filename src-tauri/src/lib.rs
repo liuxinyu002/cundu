@@ -11,6 +11,24 @@ use tauri::Manager;
 // → library_window::open_or_focus 唤出软件页面（FR-07，2026-11-25 决议变更）。
 // NonactivatingPanel 语义独立于 App 激活策略，微点面板不受影响。
 
+/// dev 模式 Dock 显示裸二进制的通用图标（icons/ 仅在打包成 .app 时生效），
+/// 运行时显式设置 Dock 图标；打包后与 icns 结果一致，无副作用。
+fn apply_dock_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let bytes = include_bytes!("../icons/icon.png");
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = unsafe { NSData::dataWithBytes_length(bytes.as_ptr().cast(), bytes.len()) };
+    let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -18,6 +36,7 @@ pub fn run() {
         .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
+            apply_dock_icon();
             if let Ok(dir) = app.path().app_log_dir() {
                 logging::prune_archives(&dir);
             }

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    
+    <filter id="tile-shadow" x="40" y="56" width="944" height="944" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#141210" flood-opacity="0.16" />
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#141210" flood-opacity="0.08" />
+    </filter>
+    
+    <filter id="fold-shadow" x="530" y="216" width="196" height="196" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="-5" dy="10" stdDeviation="8" flood-color="#231F20" flood-opacity="0.14" />
+    </filter>
+    
+    <linearGradient id="paper-sheen" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45" />
+      <stop offset="12%" stop-color="#FAF9F6" stop-opacity="0" />
+      <stop offset="100%" stop-color="#231F20" stop-opacity="0.025" />
+    </linearGradient>
+  </defs>
+
+  
+  <g filter="url(#tile-shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="#FAF9F6" />
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper-sheen)" />
+    <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" stroke="#231F20" stroke-opacity="0.09" stroke-width="3" />
+  </g>
+
+  
+  <path d="M 562 234
+       Q 418 228, 282 235
+       Q 241 236, 242 278
+       Q 237 516, 243 748
+       Q 243 790, 285 790
+       Q 472 795, 658 789
+       Q 700 788, 699 746
+       Q 705 556, 700 372" stroke="#231F20" stroke-opacity="0.34" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <path d="M 566 228
+       Q 422 224, 280 228
+       Q 236 229, 236 273
+       Q 232 512, 236 752
+       Q 236 796, 280 796
+       Q 470 801, 662 796
+       Q 706 795, 706 751
+       Q 710 560, 706 368
+       L 566 228 Z" fill="#FAF9F6" stroke="#231F20" stroke-opacity="0.82" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <path d="M 552 248 Q 550 308, 554 358 Q 556 382, 582 383 Q 638 385, 686 382" stroke="#D94E34" stroke-opacity="0.65" stroke-width="7.5" stroke-linecap="round" />
+  <g filter="url(#fold-shadow)">
+    <path d="M 566 228
+         Q 564 294, 567 344
+         Q 568 367, 591 368
+         Q 648 370, 706 368
+         Z" fill="#D94E34" stroke="#231F20" stroke-opacity="0.78" stroke-width="11" stroke-linejoin="round" />
+  </g>
+
+  
+  <path d="M 792 372
+       C 816 371, 833 388, 832 412
+       C 831 436, 813 453, 790 452
+       C 767 451, 751 433, 752 410
+       C 753 387, 770 373, 792 372 Z" fill="#D94E34" />
+</svg>
