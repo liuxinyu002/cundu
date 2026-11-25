@@ -70,7 +70,6 @@ pub fn set_focus_state(app: &AppHandle<Wry>, on: bool) -> bool {
         log::info!("focus {}", if on { "on" } else { "off" });
     }
     let _ = app.emit("focus:changed", serde_json::json!({ "active": on }));
-    crate::menu::sync_checks(app);
     on
 }
 

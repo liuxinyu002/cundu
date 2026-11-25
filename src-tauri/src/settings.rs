@@ -96,24 +96,12 @@ fn persist<T: Serialize>(app: &AppHandle<Wry>, key: &str, value: T) {
     }
 }
 
-/// 广播当前偏好：前端 useSettings 镜像 + 菜单勾选态刷新。
-/// set_settings / 菜单切换 / set_dot_anchor（拖拽换边）三条写路径共用。
+/// 广播当前偏好：前端 useSettings 镜像。
+/// set_settings / set_dot_anchor（拖拽换边）两条写路径共用。
 pub fn broadcast(app: &AppHandle<Wry>) {
     let s = load_settings(app);
     let payload = serde_json::to_value(&s).unwrap_or(serde_json::Value::Null);
     let _ = app.emit("settings:changed", payload);
-    crate::menu::sync_checks(app);
-}
-
-pub fn set_font_scale(app: &AppHandle<Wry>, v: FontScale) {
-    persist(app, "font_scale", v);
-    broadcast(app);
-}
-
-pub fn set_edge(app: &AppHandle<Wry>, edge: &str) {
-    if crate::panel::set_edge_only(app, edge).is_ok() {
-        broadcast(app);
-    }
 }
 
 /* ---------------- IPC ---------------- */

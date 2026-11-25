@@ -36,7 +36,7 @@
 |---|---|---|
 | 桌面宿主 | Tauri v2 + Vite + TypeScript + pnpm | WKWebView 低占用单包分发 |
 | 原生窗口 | `tauri-nspanel` (v2) + `objc2-app-kit` | 非激活悬浮 NSPanel、全屏自动隐藏、动态鼠标穿透 |
-| 菜单/托盘 | Tauri v2 `menu` & `tray-icon`（底层 NSMenu） | 菜单栏图标 + 原生毛玻璃菜单（`常用 ▸` 切换子菜单 + 设置页入口） |
+| Dock 入口 | Tauri v2 `RunEvent::Reopen`（Regular 策略） | Dock 图标，左键单击直接唤出软件页面（藏书册二级窗口；2026-11-25 决议变更：原生菜单移除，设置收归设置页） |
 | 前端 | React 19 + Zustand | 状态机 `IDLE_DOT → CHARGING → EXPANDED ↔ GRACE_EXIT → PINNED` |
 | 样式 | Tailwind CSS v4 + CSS Variables + 按需 `@looseleaf`（shadcn registry，源码入库，7 组件白名单） | `--cr-*` Token 1:1 映射；`--ll-*` 墨迹基线按 DESIGN 调校值覆写 |
 | 动效/手势 | Motion (Framer Motion) + `@use-gesture/react` | 展开/收起动画、切篇拖拽、正文选字隔离 |
@@ -313,27 +313,27 @@
 
 ## Phase 5 — 系统集成：菜单、聚焦、多屏与全屏 ✅ 完成（代码 2026-11-11，人工验证通过 2026-11-16）
 
-*目标：FR-07/08/09/10 落地——菜单栏原生菜单与设置页入口、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
+*目标：FR-07/08/09/10 落地——Dock 图标单击直达软件页面、视觉聚焦遮罩、多屏/全屏自动适配、首次引导。*
 *依赖：Phase 4*
 *工作量：2 会话*
 
 ### What's New
-- 系统菜单栏图标 + 原生 NSMenu 菜单（`常用 ▸` 快捷切换子菜单 + 入口项）；微点/卡片右键无响应（严禁 HTML ContextMenu，2026-11-11 决议变更）
+- Dock 图标，单击直接唤出软件页面（藏书册二级窗口）；原生菜单与菜单栏托盘均移除（2026-11-25 决议变更）；微点/卡片右键无响应（严禁 HTML ContextMenu，2026-11-11 决议变更）
 - `F` 视觉聚焦模式：轻/深度暗化遮罩，100% 鼠标穿透，点击外部退出
 - 多屏热插拔、DPI 切换、分辨率变化自动重算；拔除显示器回退主屏安全区
-- 首次使用手势提示条；无 Dock 图标（LSUIElement）
+- 首次使用手势提示条；Dock 图标（2026-11-25 决议变更，原 LSUIElement 无 Dock）
 
 ### IPC
-- `get_settings / set_settings`（字号/贴边/聚焦深度/手绘模式，tauri-plugin-store；`常用 ▸` 快捷切换与 P6 设置页共用）
-- 菜单项点击在 Rust 侧直接唤出二级窗口（P5 建菜单项占位，P6 接线）
+- `get_settings / set_settings`（字号/贴边/聚焦深度/手绘模式，tauri-plugin-store；P6 设置页使用）
+- Dock 图标单击（`RunEvent::Reopen`）在 Rust 侧直接唤出二级窗口
 
 ### Task Checklist
 
-#### 菜单与托盘（menu.rs）
-- [x] Tauri v2 `TrayIconBuilder` + `Menu`：`常用 ▸` 子菜单（字号三档、左右贴边、聚焦开关，CheckMenuItem 勾选态）、打开藏书册、历史、设置…、手势说明、退出
+#### 菜单与 Dock（menu.rs 已移除，2026-11-25）
+- [x] 2026-11-25 终态：原生菜单整体移除（menu.rs 删除，含 `常用 ▸`/藏书册/历史/设置/手势说明/退出与勾选态联动）；单击 Dock 图标 → `RunEvent::Reopen` → `library_window::open_or_focus`（已开仅 show+focus 不切 Tab，未开新建收藏 Tab）；退出走系统 Dock 右键菜单；手势说明重看入口随菜单移除（首次引导仍在）
 - [x] 微点/卡片右键无响应：前端 `contextmenu` 一律 `preventDefault`，抑制 WKWebView 默认上下文菜单
 - [x] 字号三档实时生效（2026-11-11 操作者反馈后从 P6 提前）：WorkBody 档位 spec 派生加偏移（-1/0/+1.5）+ 标题同值；fit-guard 参数化自动回落（舒展档联句放不下→一句一行）；meta 等宽小字固定
-- [x] 无 Dock 图标：启动时 `setActivationPolicy(Accessory)`（dev 裸二进制无 Info.plist 可改，运行时等价实现；打包版可后续补 plist，语义一致）
+- [x] 2026-11-25 决议变更：移除 `setActivationPolicy(Accessory)` 与托盘/`tray-icon` feature，Regular 策略显示 Dock 图标
 
 #### 聚焦遮罩窗（focus.rs）
 - [x] 独立全屏透明窗口：**纯 AppKit NSWindow（无 webview）**，轻 `10%` / 深 `18%`（DESIGN 区间中值）；恒久 `setIgnoresMouseEvents(true)`；`CanJoinAllSpaces + FullScreenAuxiliary + Stationary`
@@ -484,6 +484,7 @@
 - **A3 释义字数门禁 = `max(48)`**：以 DATA.md Zod 契约为准（硬门禁 `min(2).max(48)`）；PRD/DESIGN/DATA 行文上限已同步为 48，15 字为策展指引下限。
 - **A6 发布签名 = ad-hoc**：不做 Developer ID 签名与公证；README 写明 Gatekeeper 首启「右键→打开」。
 - **A8 菜单交互 = 菜单栏菜单 + 设置页（操作者确认，2026-11-11）**：微点/卡片不提供右键菜单（右键无响应，抑制 WKWebView 默认上下文菜单）；设置入口收敛为菜单栏图标菜单——`常用 ▸` 快捷切换子菜单（字号三档、左右贴边、聚焦开关）+ 打开藏书册/历史/设置…/手势说明/退出，点击「设置…」直接打开 P6 二级窗口设置 Tab（如同普通桌面 App）。已回改 PRD FR-07、DESIGN §4/§5/§6/§7 与本图 P5/P6。
+- **A8-2 Dock 图标单击直达软件页面（操作者指令，2026-11-25，推翻 A8 的托盘方案）**：应用以 Regular 策略显示 Dock 图标，无菜单栏托盘、无原生弹出菜单；左键单击 Dock 图标直接唤出软件页面（`RunEvent::Reopen` → 藏书册二级窗口，已开仅聚焦不切 Tab）；原生菜单整体移除（menu.rs 删除），字号/贴边/聚焦收归设置页 Tab，退出走系统 Dock 右键菜单，手势说明重看入口随之移除。已回改 PRD FR-07 与本图 §2/P5。人工验证待操作者进行。
 
 ### 待决（执行到对应阶段前确认）
 
