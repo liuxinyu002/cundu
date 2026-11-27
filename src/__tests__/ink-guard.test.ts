@@ -17,6 +17,7 @@ import {
   annotUnderlineRecipe,
   stanzaStarRecipe,
   sealStampRecipe,
+  unreadRingRecipe,
 } from "@/lib/ink/recipes/cundu-ink";
 import type { Box } from "@/lib/ink/recipes";
 
@@ -70,6 +71,7 @@ describe("ink determinism: 同 seed 同尺寸输出一致", () => {
     ["annotUnderlineRecipe", annotUnderlineRecipe, {}],
     ["stanzaStarRecipe", stanzaStarRecipe, {}],
     ["sealStampRecipe", sealStampRecipe, {}],
+    ["unreadRingRecipe", unreadRingRecipe, {}],
   ] as const)("%s：两次运行逐字节一致；换 seed 不同", (_name, recipe, params) => {
     const a = run(recipe, "s42", 340, 200, params);
     const b = run(recipe, "s42", 340, 200, params);

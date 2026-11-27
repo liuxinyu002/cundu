@@ -9,7 +9,7 @@
  * （engine width knob = 1.56/1.7 → 主 1.56px / 副 1.06px）。
  * Calm 模式（ctx.calm）：隐藏副笔触、线宽由主题 [data-density="calm"] 收敛。
  */
-import { box, line, star } from "@/lib/ink/shapes";
+import { box, line, loop, star } from "@/lib/ink/shapes";
 import { defineRecipe } from "@/lib/ink/recipes";
 
 /** DESIGN §5 主线不透明度（--ll-ink-opacity 调校值的 recipe 内常量） */
@@ -157,6 +157,24 @@ export const sealStampRecipe = defineRecipe({
   },
 });
 
+/** 未读主推荐：微点朱砂细外圈（P7 打磨终调：纯 CSS box-shadow 圆环升级为手绘墨迹
+ *  椭圆环；同 seed 确定性，Calm 模式减淡；宿主 20×20 固定尺寸零重生成） */
+export const unreadRingRecipe = defineRecipe({
+  id: "cundu-unread-ring",
+  kind: "unread-ring",
+  layers: ["rest"],
+  pad: 3,
+  draw(ink, { w, h }, _, ctx) {
+    ink.layer("rest", () => {
+      loop(ink, w / 2, h / 2, w / 2 - 3, h / 2 - 3, {
+        pen: "redfelt",
+        clean: true,
+        opts: { width: 1.15, alpha: ctx.calm ? 0.6 : 0.82 },
+      });
+    });
+  },
+});
+
 /** 注疏气泡内框：深墨底上的手绘浅暖纸细框（DESIGN §6.2 opacity 0.28） */
 export const bubbleFrameRecipe = defineRecipe({
   id: "cundu-bubble-frame",
@@ -182,4 +200,5 @@ export const CUNDU_RECIPES = {
   stanzaStarRecipe,
   sealStampRecipe,
   bubbleFrameRecipe,
+  unreadRingRecipe,
 } as const;

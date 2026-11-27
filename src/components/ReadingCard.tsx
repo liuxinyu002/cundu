@@ -578,7 +578,13 @@ function WorkBody({
                   rotate: [-6, -2.5, -2.5, -2.5],
                 }
           }
-          transition={{ duration: 0.9, times: [0, 0.18, 0.55, 1], ease: "easeOut" }}
+          transition={{
+            duration: 0.9,
+            times: [0, 0.16, 0.55, 1],
+            // P7 终调：盖章按压减速（easeOut）→ 停留（linear）→ 淡出加速衰减（easeInOut），
+            // 替换原单一 easeOut（淡出段慢尾拖泥带水）
+            ease: ["easeOut", "linear", "easeInOut"],
+          }}
           onAnimationComplete={() => setSealOn(false)}
           style={{ position: "absolute", left: 6, top: 6, width: 44, height: 44, zIndex: 5, pointerEvents: "none" }}
         >
@@ -608,8 +614,9 @@ function SealStamp() {
  *  贴纸为离线渲染的确定性静态 SVG，无动画；未钉淡显、hover/钉住常驻 */
 function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
   const [hover, setHover] = useState(false);
+  const reduced = useReducedMotion();
   return (
-    <button
+    <motion.button
       type="button"
       tabIndex={-1}
       aria-label={pinned ? "取消钉住（P）" : "钉住（P）"}
@@ -619,6 +626,11 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
       }}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
+      // P7 终调：折角翻起手感——hover 微升、按压下翻（纯 transform 零重排）；
+      // 减少动态效果时退化为原 opacity 渐显
+      whileHover={reduced ? undefined : { scale: 1.12 }}
+      whileTap={reduced ? undefined : { scale: 0.9, rotate: -5 }}
+      transition={{ duration: 0.15, ease: "easeOut" }}
       style={{
         position: "absolute",
         top: 0,
@@ -637,7 +649,7 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
       }}
     >
       <Sticker name={pinned ? "hand-point-up" : "hand-point-right"} size={22} />
-    </button>
+    </motion.button>
   );
 }
 

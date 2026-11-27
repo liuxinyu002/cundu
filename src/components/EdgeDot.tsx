@@ -13,6 +13,8 @@ import { useDrag } from "@use-gesture/react";
 import { animate, motion, useMotionValue } from "motion/react";
 import { useReaderMachine } from "../stores/useReaderMachine";
 import { useLibrary } from "../stores/useLibrary";
+import { unreadRingRecipe } from "../lib/ink/recipes/cundu-ink";
+import { useInk } from "@/lib/ink/react";
 
 /** 横向拉动橡皮筋：1:1 跟手段长 → 阻尼段（缓冲感，越拉越沉） */
 const PULL_FOLLOW_PX = 20;
@@ -40,6 +42,8 @@ export function EdgeDot() {
   // 未读主推荐：朱砂细外圈静态提示（阅后由 markMainViewed 清除）
   const unreadRing = hasWorks && !mainViewed;
   const [grabbing, setGrabbing] = useState(false);
+  // 未读外圈墨迹形态（P7 终调）：同 seed 确定性，宿主固定 20×20，状态变化仅切换 opacity 零重生成
+  const ring = useInk({ recipe: unreadRingRecipe, params: {}, seed: "dot|unread", pad: 3 });
 
   // 拖拽增量按 rAF 合并成一次 IPC，避免 120Hz 触控板逐事件 invoke。
   // 增量取自 event.screenY（屏幕坐标）：视口坐标会被窗口自身的移动污染
@@ -176,6 +180,28 @@ export function EdgeDot() {
         zIndex: 6,
       }}
     >
+      {/* 未读主推荐：朱砂手绘细外圈（P7 终调：box-shadow 圆环 → 墨迹椭圆环）。
+          蓄力/拖拽蓄势时淡出（微点形态接管）；pointerEvents:none 不参与热区裁决 */}
+      {unreadRing && (
+        <div
+          ref={ring.hostRef}
+          {...ring.hostProps}
+          className="isolate"
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: "50%",
+            width: 20,
+            height: 20,
+            transform: "translate(-50%, -50%)",
+            pointerEvents: "none",
+            opacity: charging || pullArmed ? 0 : 1,
+            transition: "opacity 120ms ease",
+          }}
+        >
+          {ring.node}
+        </div>
+      )}
       {/* 横向拉动橡皮筋（向内侧，方向随停靠边镜像）；分离 motion 层避免与
           use-gesture bind 的 onDrag prop 冲突 */}
       <motion.div style={{ x: pull, display: "flex" }}>
@@ -189,7 +215,7 @@ export function EdgeDot() {
               : pullArmed
                 ? "var(--cr-accent-cinnabar)" // 拉过阈值：朱砂蓄势，松手即贴对侧
                 : "var(--cr-bg-dot-idle)",
-            boxShadow: unreadRing ? "0 0 0 2px var(--cr-accent-cinnabar)" : undefined,
+            // 未读提示已升级为手绘墨迹外圈（unreadRingRecipe），不再叠加 CSS 圆环
             transform: grabbing ? "scale(1.25)" : undefined,
             transition:
               "width 120ms ease, height 120ms ease, background 120ms ease, transform 120ms ease",

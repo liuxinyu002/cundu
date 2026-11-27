@@ -50,7 +50,7 @@
 
 | 表 | 字段要点 | P1 | P2 | P3 | P4 | P6 | P7 |
 |---|---|---|---|---|---|---|---|
-| `works` | v1.3 Schema 全字段 + `_computed`（char_count/layout_tier/target_width_px/content_hash） | —（硬编码种子） | ✓ 建表入库 60 篇 | | | | 扩至 120 篇 |
+| `works` | v1.3 Schema 全字段 + `_computed`（char_count/layout_tier/target_width_px/content_hash） | —（硬编码种子） | ✓ 建表入库 60 篇 | | | | —（61 篇定格，120 扩编决议移除） |
 | `user_work_state` | work_id PK、is_favorite、scroll_top_px、read_completed、last_opened_at、saved_content_hash | — | ✓ 建表（只读接入） | | ✓ 启用写入 | ✓ 列表查询 | |
 | `daily_queue` | (date_key, queue_order) PK、work_id、is_main_pick_viewed | — | ✓ 建表 + 生成算法 | | | | |
 
@@ -66,7 +66,7 @@
 | 4 | 手势、钉住、收藏与进度持久化 | 0 | +2 | 1–2 |
 | 5 | 系统集成：菜单/聚焦/多屏/全屏/引导 | 0 | +2 | 2 |
 | 6 | 藏书册二级面板与设置生效 | 0 | +4 | 1–2 |
-| 7 | 语料补全（120 篇）、打磨与 DMG 发布 | 0 | 0 | 1–2（语料内容可并行） |
+| 7 | 打磨与 DMG 发布（语料 60→120 扩编经操作者决议移除，定格 61 篇） | 0 | 0 | 1–2（语料内容可并行） |
 
 排序逻辑：**最高技术风险前置**（P1 验证 PRD §6.2 全部三项——NSPanel 零抢焦是整个产品的存在前提）；数据基座（P2）先于排印（P3），因为三档排版必须用真实差异语料验证；交互深化（P4）与系统集成（P5）依赖前三阶段的稳定底座。
 
@@ -415,37 +415,33 @@
 
 ---
 
-## Phase 7 — 语料补全、打磨与发布
+## Phase 7 — 打磨与发布 ◐ 代码与构建产物完成（2026-11-27，人工验收待进行）
 
-*目标：语料扩至 120 篇全量配比；性能与可访问性终检；DMG 打包发布。*
+*目标：性能与可访问性终检；DMG 打包发布。*
 *依赖：Phase 6（语料内容工作可与 P4–P6 并行推进）*
 *工作量：1–2 会话（代码）+ 语料内容并行轨道*
 
 ### What's New
-- 120 篇全量策展库（Tier S 45 / M 45 / L 30，按 DATA.md §7 配比补全）
 - Retina 渲染校准、待机资源终检、应用图标、DMG 分发包
 
 ### Task Checklist
 
-#### 语料（可与 P4–P6 并行）
-- [ ] 60 → 120 篇补全：S +23（绝句+13 / 小令+4 / 清言+6）、M +23（律词+10 / 山水+7 / 现代+6）、L +14（叙事散文+6 / 世界短篇+5 / 志怪+3）
-- [ ] 全量通过 Zod 校验与锚点断言；`rights_status` / `translator` / `source_reference` 合规抽查（DATA.md §2）
-
 #### 打磨
-- [ ] 墨迹细节终调：未读朱砂外圈手绘形态、印章动效曲线、折角翻起手感
-- [ ] 性能 profile：待机 CPU < 1%、内存 < 80MB；展开动画 60fps
-- [ ] Reduced Motion / Retina / 字号缩放三重可访问性终检（PRD §6.1）
+- [x] 墨迹细节终调（2026-11-27）：未读朱砂外圈升级手绘墨迹椭圆环（`unreadRingRecipe` 同 seed 确定性，box-shadow 纯 CSS 圆环退役；蓄力/拖拽蓄势 120ms 淡出）；印章动效曲线改分段缓动（按压 easeOut → 停留 linear → 淡出 easeInOut，0.16s 按压段更脆）；折角手感补 whileHover 微升 + whileTap 下翻（纯 transform 零重排，Reduced Motion 退化为原 opacity 渐显）——形态/手感观感随人工验收复核
+- [x] 性能 profile（release 实测）：待机 CPU ≈ 0.6%（20s cputime 采样）< 1% ✓；主进程 RSS 64.6MB < 80MB ✓（WebKit XPC 服务 GPU 31MB / WebContent 65MB / Networking 12MB 另计，Activity Monitor 口径为独立条目）；展开动画 60fps 留人工观感确认
+- [x] Reduced Motion / Retina / 字号缩放三重可访问性终检（代码级，PRD §6.1）：Reduced Motion = index.css 全局降级块（transition/animation 0.01ms + 引擎 knobs 归零）+ 组件级 useReducedMotion 门控双重覆盖；Retina = 墨迹矢量 SVG 按 device pixel 光栅化 + 文本 WKWebView 原生渲染（P1 已定 NSScreen 直读口径）；字号缩放 P5 已实现——观感确认留人工
 
 #### 发布
-- [ ] 应用图标（手绘墨滴风）+ Info.plist 版本号 + `tauri.conf.json` bundle 配置
-- [ ] `pnpm tauri build` → DMG + **ad-hoc 签名**（A6 决议：不做 Developer ID 签名与公证）
-- [ ] DESIGN §7 统一验收清单逐项勾选归档；README（含截图、手势说明与 Gatekeeper 首启「右键→打开」指引）
-- [ ] 最终 `git commit -m "Phase 7 complete: 120 篇语料与 v1.0 发布"`
+- [x] 应用图标（2026-11-25 commit 3223ac3）+ 版本号 0.1.0 → 1.0.0（tauri.conf.json / Cargo.toml / package.json 三处）+ bundle 配置补 `macOS.signingIdentity: "-"`（A6 ad-hoc 固化进打包链路，DMG 内含签名）
+- [x] `pnpm tauri build` → `cundu_1.0.0_aarch64.dmg`（3.52MB）+ `cundu.app`（6.85MB）；ad-hoc 签名（DMG 内 app `codesign --verify --deep --strict` 通过；`spctl` 拒绝为 A6 预期，Gatekeeper 首启「右键→打开」指引见 README）
+- [x] DESIGN §7 统一验收清单状态归档（design.md §7.1：✅ 已验证 / ◐ 待人工 / ※ 决议取代措辞）；README（特性/手势/安装/Gatekeeper 指引；产品截图留 TODO 占位——截图会话期间屏幕锁定，待操作者解锁后补拍至 docs/images/）
+- [x] 最终 `git commit -m "Phase 7 complete: v1.0 发布"`
 
 ### Definition of Done
-- [ ] DESIGN §7 全部条目通过
+*代码与构建产物就绪；人工验收清单（操作者）：*
+- [ ] DESIGN §7 全部条目通过（状态基线见 design.md §7.1 归档表）
 - [ ] 干净 macOS 环境安装 DMG 并完整走通核心旅程（悬停→读→收藏→进度恢复→钉住→聚焦）
-- [ ] 120 篇 0 校验错误
+- [x] 语料全量 0 校验错误（61 篇 `pnpm build:db` 全绿：works=61，S 22 / M 19 / L 20；※ 语料 60→120 扩编经操作者决议移除，DoD 口径改为现状 61 篇）
 
 ---
 
