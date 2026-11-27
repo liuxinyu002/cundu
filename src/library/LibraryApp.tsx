@@ -1,8 +1,9 @@
 /*
  * LibraryApp — Phase 6：藏书册二级窗口（FR-07，A8 决议 2026-11-11）
  *
- * 独立 WebView 窗口（普通可激活窗口，Rust 侧 library_window.rs 创建），
- * 仅从菜单栏菜单唤出；目标 Tab 经 URL query（?view=library&tab=…）首注入，
+ * 独立 WebView 窗口（普通可激活窗口，Rust 侧 library_window.rs 创建；2026-11-27 UI 统一：
+ * macOS Overlay 融合标题栏 + 暖纸内容区直排，无 Dialog 遮罩/内嵌 ✕）。
+ * 仅从 Dock 图标单击唤出（原生菜单已移除）；目标 Tab 经 URL query（?view=library&tab=…）首注入，
  * 再次唤出经 library:navigate 事件切换。四个 Tab：藏书册（收藏 + 检索）、
  * 历史、快捷键、设置。点击作品 → emit open_work_in_panel 到主窗展开并
  * 关闭本窗口。
@@ -10,13 +11,14 @@
  * 偏好读写复用 useSettings（get_settings/set_settings + settings:changed
  * 全局广播，与主窗、常用 ▸ 菜单三方联动）。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { debug } from "@tauri-apps/plugin-log";
-import { InkProvider } from "@/lib/ink/react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { InkProvider, useInk } from "@/lib/ink/react";
+import { metaDividerRecipe } from "@/lib/ink/recipes/cundu-ink";
+import { Icon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Command, CommandInput } from "@/components/ui/command";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -48,6 +50,48 @@ const CATEGORY_LABEL: Record<string, string> = {
   story: "故事",
 };
 
+/** DESIGN §5 排印 Token（与 ReadingCard 同源的内联写法） */
+const FONT_READING = { fontFamily: "var(--cr-font-reading)" } as const;
+const FONT_META = { fontFamily: "var(--cr-font-meta)" } as const;
+
+/** 「已读完」朱砂印章徽标（DESIGN §3.2 印章语言；纯 CSS 确定性，无引擎开销） */
+function ReadDoneStamp() {
+  return (
+    <span
+      className="inline-block shrink-0 -rotate-2 rounded-[3px] border px-1 py-px text-[10px] leading-none text-red"
+      style={{
+        ...FONT_READING,
+        fontWeight: 600,
+        borderColor: "var(--cr-accent-cinnabar)",
+        background: "var(--cr-accent-cinnabar-soft)",
+      }}
+    >
+      已读完
+    </span>
+  );
+}
+
+/** 行间手绘分隔线（metaDividerRecipe alpha 0.5 轻档，疏朗呼吸感；仅渲染于列表项之间） */
+function RowDivider({ seedKey }: { seedKey: string }) {
+  const { hostRef, hostProps, node } = useInk({
+    recipe: metaDividerRecipe,
+    params: { alpha: 0.5 },
+    kind: "meta-divider",
+    seed: `row-divider|${seedKey}`,
+    pad: 3,
+  });
+  return (
+    <div
+      ref={hostRef}
+      {...hostProps}
+      className="isolate"
+      style={{ position: "relative", height: 3, marginInline: 12 }}
+    >
+      {node}
+    </div>
+  );
+}
+
 /** 收藏/历史条目：点击 → 主窗展开该作品并关闭本窗口 */
 function WorkRow({ item, note }: { item: LibraryItemDto; note: string }) {
   const openInMain = () => {
@@ -62,25 +106,25 @@ function WorkRow({ item, note }: { item: LibraryItemDto; note: string }) {
       className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-paper-shade"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="font-medium text-ink">
+        <span className="font-semibold text-ink" style={FONT_READING}>
           【{item.title}】
           {item.subtitle && (
             <span className="text-ink-soft"> · {item.subtitle}</span>
           )}
         </span>
-        <span className="shrink-0 font-mono text-xs text-ink-muted">{note}</span>
+        <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+          {note}
+        </span>
       </div>
       <div className="flex items-center gap-2 text-sm text-ink-soft">
         <span>
           {item.era_or_period ? `〔${item.era_or_period}〕` : ""}
           {item.author}
         </span>
-        <span className="font-mono text-xs text-ink-muted">
+        <span className="text-xs text-ink-muted" style={FONT_META}>
           {CATEGORY_LABEL[item.category] ?? item.category} · {item.char_count} 字
         </span>
-        {item.read_completed && (
-          <span className="font-mono text-xs text-red">已读完</span>
-        )}
+        {item.read_completed && <ReadDoneStamp />}
       </div>
     </button>
   );
@@ -129,7 +173,8 @@ function FavoritesTab() {
   const list = results ?? favorites;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <Command className="h-auto shrink-0 rounded-lg border border-ink/20">
+      {/* sheet={false}：不渲染 Paper 底块/投影/渐变，仅留 commandInputRecipe 手绘双轨底线 */}
+      <Command sheet={false} className="h-auto shrink-0">
         <CommandInput
           placeholder="检索标题、词题、作者或朝代…"
           value={query}
@@ -145,8 +190,11 @@ function FavoritesTab() {
           )
         ) : (
           <div className="flex flex-col gap-1">
-            {list.map((w) => (
-              <WorkRow key={w.id} item={w} note={w.favorited_at?.slice(5, 10) ?? ""} />
+            {list.map((w, i) => (
+              <Fragment key={w.id}>
+                <WorkRow item={w} note={w.favorited_at?.slice(5, 10) ?? ""} />
+                {i < list.length - 1 && <RowDivider seedKey={w.id} />}
+              </Fragment>
             ))}
           </div>
         )}
@@ -176,8 +224,11 @@ function HistoryTab() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pr-1">
       <div className="flex flex-col gap-1">
-        {items.map((w) => (
-          <WorkRow key={w.id} item={w} note={w.last_opened_at?.slice(5, 16) ?? ""} />
+        {items.map((w, i) => (
+          <Fragment key={w.id}>
+            <WorkRow item={w} note={w.last_opened_at?.slice(5, 16) ?? ""} />
+            {i < items.length - 1 && <RowDivider seedKey={w.id} />}
+          </Fragment>
         ))}
       </div>
     </div>
@@ -206,7 +257,7 @@ function ShortcutsTab() {
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5">
         {SHORTCUTS.map(([key, desc]) => (
           <div key={key} className="col-span-2 grid grid-cols-subgrid">
-            <dt className="font-mono text-sm text-red">{key}</dt>
+            <dt className="text-sm text-red" style={FONT_META}>{key}</dt>
             <dd className="text-sm text-ink">{desc}</dd>
           </div>
         ))}
@@ -220,7 +271,7 @@ function ShortcutsTab() {
 function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 font-mono text-xs text-ink-soft">{label}</h3>
+      <h3 className="mb-2 font-hand text-xs text-ink-soft">{label}</h3>
       {children}
     </section>
   );
@@ -234,15 +285,15 @@ function SettingsTab() {
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
       <SettingsRow label="字号">
         <RadioGroup value={fontScale} onValueChange={(v) => setFontScale(v as FontScale)} className="flex gap-6">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="compact" />
             紧凑
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="standard" />
             标准
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="relaxed" />
             舒展
           </label>
@@ -250,11 +301,11 @@ function SettingsTab() {
       </SettingsRow>
       <SettingsRow label="聚焦深度">
         <RadioGroup value={focusDepth} onValueChange={(v) => setFocusDepth(v as FocusDepth)} className="flex gap-6">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="light" />
             轻（10%）
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="deep" />
             深（18%）
           </label>
@@ -263,18 +314,18 @@ function SettingsTab() {
       <SettingsRow label="贴边">
         {/* 写路径走 setEdge → set_settings(edge)；Rust 侧经 dot-anchor 单一事实来源落库 */}
         <RadioGroup value={edge} onValueChange={(v) => useSettings.getState().setEdge(v as "left" | "right")} className="flex gap-6">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="left" />
             贴左缘
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+          <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
             <RadioGroupItem value="right" />
             贴右缘
           </label>
         </RadioGroup>
       </SettingsRow>
       <SettingsRow label="手绘模式">
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+        <label className="flex cursor-pointer items-center gap-2 font-hand text-sm text-ink">
           <Switch checked={inkMode === "calm"} onCheckedChange={(c) => setInkMode(c ? "calm" : "sketch")} />
           Calm 静谧（收敛墨迹抖动，隐藏副笔触）
         </label>
@@ -329,39 +380,54 @@ export default function LibraryApp() {
 
   return (
     <InkProvider tier="lo" density={inkMode === "calm" ? "calm" : undefined}>
-      {/* 普通窗口需不透明底（透明 body 规则为 NSPanel 而设） */}
-      <div className="fixed inset-0 bg-desk">
-        <Dialog open modal={false} onOpenChange={(o) => !o && getCurrentWindow().close()}>
-          <DialogContent
-            showCloseButton
-            className="grid h-[calc(100vh-2rem)] max-w-none grid-rows-[auto_1fr] overflow-hidden"
-          >
-            <header>
-              <h1 className="font-hand text-lg text-ink">藏书册与阅读足迹</h1>
-              <p className="text-xs text-ink-muted">寸读 · 本地 SQLite，数据不出设备</p>
-            </header>
-            <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)} className="flex min-h-0 flex-col">
-              <TabsList>
-                <TabsTrigger value="favorites">♥ 藏书册</TabsTrigger>
-                <TabsTrigger value="history">🕒 历史</TabsTrigger>
-                <TabsTrigger value="shortcuts">⌨️ 快捷键</TabsTrigger>
-                <TabsTrigger value="settings">⚙️ 设置</TabsTrigger>
-              </TabsList>
-              <TabsContent value="favorites" className="flex min-h-0 flex-1 flex-col mt-3">
-                <FavoritesTab />
-              </TabsContent>
-              <TabsContent value="history" className="flex min-h-0 flex-1 flex-col mt-3">
-                <HistoryTab />
-              </TabsContent>
-              <TabsContent value="shortcuts" className="flex min-h-0 flex-1 flex-col mt-3">
-                <ShortcutsTab />
-              </TabsContent>
-              <TabsContent value="settings" className="flex min-h-0 flex-1 flex-col mt-3">
-                <SettingsTab />
-              </TabsContent>
-            </Tabs>
-          </DialogContent>
-        </Dialog>
+      {/* 独立原生窗口（2026-11-27 UI 统一）：Overlay 融合标题栏 + 暖纸内容区直排。
+          红绿灯由 header 的 pt-9 避让；header 全宽拖拽区（h1/p pointer-events-none
+          使点击落到 header）；标题区与 Tab 栏吸顶，仅内容区滚动。 */}
+      <div className="fixed inset-0 flex flex-col bg-background">
+        <header data-tauri-drag-region className="shrink-0 px-6 pt-9 pb-4">
+          {/* 应用字标（logo lockup）：宋体宽字距 + 朱砂点睛，呼应 App 图标（暖纸底 + 墨线框 + 朱砂点） */}
+          <h1 className="pointer-events-none flex items-baseline gap-1.5 text-xl text-ink">
+            <span
+              className="tracking-[0.18em]"
+              style={{ ...FONT_READING, fontWeight: 600, lineHeight: 1.2 }}
+            >
+              寸读
+            </span>
+            <span
+              aria-hidden="true"
+              className="inline-block size-[5px] shrink-0 translate-y-[-2px] rounded-full"
+              style={{ background: "var(--cr-accent-cinnabar)" }}
+            />
+          </h1>
+        </header>
+        <Tabs
+          value={tab}
+          onValueChange={(v) => setTab(v as TabKey)}
+          className="flex min-h-0 flex-1 flex-col px-6 pb-6"
+        >
+          {/* line 变体：激活项朱砂手绘运笔下划线（default 变体明黄填充弃用）。
+              激活态仅保留下划线：Radix 鼠标点击会程序化 focus（roving focus），WKWebView 判为
+              `:focus-visible` 从而浮出 tabs-ink 的手绘 focus 环（圆角框）——此处隐藏 focus 层
+              并去掉 CSS 兜底 outline；焦点即激活项，下划线本身承担状态/焦点指示。 */}
+          <TabsList variant="line" className="shrink-0 [&_[data-layer=focus]]:hidden [&_[data-slot=tabs-trigger]]:focus-visible:outline-none">
+            <TabsTrigger value="favorites"><Icon name="heart" />藏书册</TabsTrigger>
+            <TabsTrigger value="history"><Icon name="clock" />历史</TabsTrigger>
+            <TabsTrigger value="shortcuts"><Icon name="command" />快捷键</TabsTrigger>
+            <TabsTrigger value="settings"><Icon name="settings" />设置</TabsTrigger>
+          </TabsList>
+          <TabsContent value="favorites" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <FavoritesTab />
+          </TabsContent>
+          <TabsContent value="history" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <HistoryTab />
+          </TabsContent>
+          <TabsContent value="shortcuts" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <ShortcutsTab />
+          </TabsContent>
+          <TabsContent value="settings" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <SettingsTab />
+          </TabsContent>
+        </Tabs>
       </div>
     </InkProvider>
   );

@@ -83,6 +83,25 @@
   --ll-pencil-text: var(--cr-ink-secondary);
   --ll-red: var(--cr-accent-cinnabar);
 
+  /* 画笔色板残留（2026-11-27 藏书册窗口统一）：主题默认绿桌面/米色纸/橙 marker/蓝 focus /
+     明黄 hi-select 系未在语义映射中，recipes 直接取用这些 PaintKey 导致藏书册窗口色板漂移。
+     desk/paper/slip 系 → cr 暖纸；marker/ink-you/focus → 朱砂；pencil-mark → 第三级墨
+     （刻意低于 --ll-pencil，保留未激活 Tab「浅墨 rest → 次墨 hover」的加深过渡）。
+     hi 不映射：::selection 两窗共用，改动会波及主微窗选区观感。 */
+  --ll-desk: var(--cr-bg-paper);
+  --ll-desk-deep: var(--cr-bg-paper-hover);
+  --ll-paper: var(--cr-bg-paper);
+  --ll-paper-shade: var(--cr-bg-paper-hover);
+  --ll-slip: var(--cr-bg-paper);
+  --ll-card: var(--cr-bg-paper);
+  --ll-photo: var(--cr-bg-paper);
+  --ll-marker: var(--cr-accent-cinnabar);
+  --ll-ink-you: var(--cr-accent-cinnabar);
+  --ll-focus: var(--cr-accent-cinnabar);
+  --ll-pencil-mark: var(--cr-ink-muted);
+  --ll-input-ink: var(--cr-ink-primary);
+  --ll-caret: var(--cr-accent-cinnabar);
+
   /* 笔迹基线映射（DESIGN §5 调校值 → 引擎 knobs，换算见 tokens §6 注释） */
   --ll-stroke-fine: 1.56; /* 笔宽 1.25px × 笔压 1.25 → 主墨线 1.56px / 副笔触 1.06px（引挚 width=1.56/1.7） */
   --ll-wobble: 2; /* 曲率 1.6px = 基础 wob.amp 0.8 × 2 */

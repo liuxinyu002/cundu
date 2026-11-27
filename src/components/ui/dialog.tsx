@@ -1,5 +1,10 @@
 "use client"
 
+/*
+ * 2026-11-27：藏书册二级窗口已改为原生窗口直排（LibraryApp 不再经 Dialog 壳），
+ * 本组件仅剩 command.tsx（CommandDialog）依赖链引用，暂保留不删。
+ */
+
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 

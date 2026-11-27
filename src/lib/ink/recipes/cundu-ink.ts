@@ -57,17 +57,19 @@ export const cardFrameRecipe = defineRecipe<CardFrameParams>({
   },
 });
 
-/** 元信息下手绘分割线：一条带弧度的手绘细墨线 */
-export const metaDividerRecipe = defineRecipe({
+/** 元信息下手绘分割线：一条带弧度的手绘细墨线。
+ *  alpha：可选不透明度倍率（默认 1，与阅读卡片头部分割线完全一致；
+ *  藏书册行间传 0.5 压低至 Head 分隔线一半，营造长列表疏朗呼吸感）。 */
+export const metaDividerRecipe = defineRecipe<{ alpha?: number }>({
   id: "cundu-meta-divider",
   kind: "meta-divider",
   layers: ["rest"],
   pad: 3,
-  draw(ink, { w }) {
+  draw(ink, { w }, p) {
     const r = ink.next("divider");
     const bow = r.range(0.5, 1.2);
     ink.layer("rest", () => {
-      ink.group({ opacity: MAIN_INK_ALPHA }, () => {
+      ink.group({ opacity: MAIN_INK_ALPHA * (p.alpha ?? 1) }, () => {
         ink.stroke(
           [
             [1, 1.5 + r.gauss(0, 0.2)],

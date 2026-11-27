@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runRecipe, stableStringify, type Recipe, type RunRequest } from "@/lib/ink/recipes";
+import { tabsRecipe } from "@/lib/ink/recipes/tabs-ink";
 import {
   CUNDU_RECIPES,
   cardFrameRecipe,
@@ -94,5 +95,54 @@ describe("ink determinism: 同 seed 同尺寸输出一致", () => {
     const normal = run(cardFrameRecipe, "42", 340, 200, { pinned: false });
     const pinned = run(cardFrameRecipe, "42", 340, 200, { pinned: true });
     expect(stableStringify(normal.parts)).not.toEqual(stableStringify(pinned.parts));
+  });
+});
+
+/* 2026-11-27 藏书册窗口 UI 统一（操作者确认方案 v2）：防重装/误用回归。
+ *  - 画笔色板残留（绿桌面/米色纸/橙 marker/蓝 focus/明黄系）必须被守护块压回 cr Token；
+ *  - LibraryApp 必须绑定 tabs line 变体（朱砂运笔下划线），不得回退 default 变体的明黄填充；
+ *  - tabs default 变体源码保留不改（不可达路径），line 变体输出禁止引用 --ll-hi；
+ *  - 原生窗口必须使用 Overlay 融合标题栏 + 隐藏原生标题。 */
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const libraryAppSrc = readFileSync(join(rootDir, "src/library/LibraryApp.tsx"), "utf-8");
+const libraryWindowRs = readFileSync(join(rootDir, "src-tauri/src/library_window.rs"), "utf-8");
+
+describe("ink guard: 藏书册窗口规范绑定", () => {
+  it("tokens 守护块覆盖画笔色板（desk/paper/slip → 暖纸；marker/ink-you/focus/caret → 朱砂；pencil-mark → 三级墨）", () => {
+    expect(tokensCss).toMatch(/--ll-desk:\s*var\(--cr-bg-paper\)/);
+    expect(tokensCss).toMatch(/--ll-desk-deep:\s*var\(--cr-bg-paper-hover\)/);
+    expect(tokensCss).toMatch(/--ll-paper:\s*var\(--cr-bg-paper\)/);
+    expect(tokensCss).toMatch(/--ll-paper-shade:\s*var\(--cr-bg-paper-hover\)/);
+    expect(tokensCss).toMatch(/--ll-slip:\s*var\(--cr-bg-paper\)/);
+    expect(tokensCss).toMatch(/--ll-card:\s*var\(--cr-bg-paper\)/);
+    expect(tokensCss).toMatch(/--ll-photo:\s*var\(--cr-bg-paper\)/);
+    expect(tokensCss).toMatch(/--ll-marker:\s*var\(--cr-accent-cinnabar\)/);
+    expect(tokensCss).toMatch(/--ll-ink-you:\s*var\(--cr-accent-cinnabar\)/);
+    expect(tokensCss).toMatch(/--ll-focus:\s*var\(--cr-accent-cinnabar\)/);
+    expect(tokensCss).toMatch(/--ll-caret:\s*var\(--cr-accent-cinnabar\)/);
+    expect(tokensCss).toMatch(/--ll-input-ink:\s*var\(--cr-ink-primary\)/);
+    // pencil-mark 映射第三级墨（低于 --ll-pencil 的次墨），保留 rest→hover 加深过渡
+    expect(tokensCss).toMatch(/--ll-pencil-mark:\s*var\(--cr-ink-muted\)/);
+    // hi 刻意不映射（::selection 两窗共用，改动波及主微窗）
+    expect(tokensCss).not.toMatch(/--ll-hi:\s*var\(--cr-/);
+  });
+
+  it("LibraryApp 绑定 line 变体，弃用绿桌面/弹窗壳/内嵌 ✕/Emoji", () => {
+    expect(libraryAppSrc).toContain('<TabsList variant="line"');
+    expect(libraryAppSrc).not.toContain("bg-desk");
+    expect(libraryAppSrc).not.toContain("showCloseButton");
+    expect(libraryAppSrc).not.toMatch(/[🕒⌨️⚙️♥]/);
+  });
+
+  it("tabs line 变体输出不含 --ll-hi（明黄填充仅存 default 分支），激活下划线走 --ll-ink-you", () => {
+    const line = run(tabsRecipe, "tab-line", 120, 36, { variant: "line", orientation: "horizontal" });
+    const s = stableStringify(line.parts);
+    expect(s).not.toContain("var(--ll-hi)");
+    expect(s).toContain("var(--ll-ink-you)");
+  });
+
+  it("library_window.rs 绑定 Overlay 融合标题栏 + 隐藏原生标题", () => {
+    expect(libraryWindowRs).toContain("TitleBarStyle::Overlay");
+    expect(libraryWindowRs).toContain(".hidden_title(true)");
   });
 });

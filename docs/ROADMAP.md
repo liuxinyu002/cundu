@@ -402,13 +402,20 @@
 - [x] 设置 Tab：字号/聚焦深度/贴边用 `radio-group`、手绘模式用 `switch`（DESIGN §6.2 白名单 +2，2026-11-11 决议）；偏好读写 `get_settings/set_settings`，与 `常用 ▸` 菜单勾选态联动——useSettings 补 `edge` 镜像 + `setEdge` action（事件驱动，不轮询）；settings:changed 全局广播三窗联动
 - [x] 设置生效：~~字号 scale~~（2026-11-11 提前至 P5）、~~左右贴边即时切换~~（P4 拖拽 / P5 菜单已通）；剩余：Calm 模式（隐藏 `.ll-stroke-secondary` + `--ll-jitter-amp` 收敛 0.5）——实施：`inkMode` 接入主窗与库窗两处 `InkProvider density={calm}`，走引擎既有 `[data-density=calm]` 降级链（副笔触 recipe ctx.calm 分支 + tokens.css 曲率收敛），设置页切换即时生效且两窗同步
 
+#### UI 规范统一（2026-11-27，操作者确认方案 v2）
+- [x] **窗口壳层去割裂**：去掉 Dialog 弹窗壳/`bg-desk` 绿桌面/内嵌 ✕ → 原生窗口 `TitleBarStyle::Overlay` + `hidden_title(true)`（`library_window.rs`），`#FAF9F6` 暖纸内容区直排；标题区（h1 衬线宋体 600）+ Tab 栏吸顶（`data-tauri-drag-region`），仅内容区滚动；`capabilities/default.json` 增补 `core:window:allow-start-dragging`（`core:window:default` 不含该权限，否则拖拽区失效）
+- [x] **Token 守护块扩展**（`styles/tokens.css`）：`--ll-desk/-deep/paper/paper-shade/slip/card/photo → cr 暖纸`；`--ll-marker/ink-you/focus/caret → 朱砂`；`--ll-pencil-mark → cr-ink-muted`（第三级墨，保留未激活 Tab rest→hover 加深过渡）；`--ll-input-ink → cr-ink-primary`；`--ll-hi` 刻意不映射（`::selection` 两窗共用）
+- [x] **Tabs/Command/控件规范化**：`TabsList variant="line"`（激活项朱砂运笔下划线，弃用 default 变体明黄填充；源码保留不改）；搜索框 `Command sheet={false}`（无底块/投影/渐变，仅手绘双轨底线）；radio/switch/marker/focus ring 随色板映射自动归位；Tab 图标 Emoji → 手绘墨色线稿（heart/clock/command/settings）
+- [x] **列表排印统一**：作品标题 `--cr-font-reading` 600 主墨、元信息/日期/字数/快捷键/设置标签 `--cr-font-meta`、「已读完」朱砂印章徽标（纯 CSS 微倾）、行间 `metaDividerRecipe alpha 0.5` 轻墨分隔线（仅列表项之间，无尾线；recipe 增可选 `alpha` 参数，默认输出与阅读卡片一致）
+- [x] 守护回归：`ink-guard.test.ts` +4 断言组（色板映射 / LibraryApp line 变体与禁 Emoji·bg-desk·showCloseButton / line 变体输出无 `--ll-hi` / `Overlay`+`hidden_title`）；vitest 47/47、tsc 全绿、cargo build 通过；DESIGN §4.1/§6.2/§7 措辞回改对齐实现
+
 ### 实施备注（2026-11-16 修复）
 - **首次实测发现列表区空白（数据正常但不可见）**：looseleaf `Command` root 自带 `h-full`（为 CommandDialog 全屏场景设计），在普通文档流中吃掉父容器全部高度，`flex-1` 列表容器塌缩为 0。修复 = Command 加 `h-auto shrink-0`；另修正 DialogContent 网格模板 `grid-rows-[auto_auto_1fr]→[auto_1fr]`（原三行模板只有两个子元素，Tabs 落在 auto 行拿不到弹性高度）。定位手段：库窗 webview 的 `console.error`/`debug()` 均不入日志文件（后者在副窗疑似被丢弃），最终用 Rust 侧 `win.eval()` 把实测 DOM 尺寸写入画面取证（dialogContent 600px → tabsRoot 508 → tabsContent 444 → favRoot 444 → listBox 0，flex 链完好、唯独 Command `h-full` 占满）
 - dev 辅助：`CUNDU_DEV_OPEN_LIBRARY=1 pnpm tauri dev` 启动即唤出藏书册窗（免点菜单，与 AUTOEXPAND 同模式）；`list_favorites/list_history` 成功/失败路径已有 `debug()` 埋点
 
 ### Definition of Done
 *代码已就绪（tsc 全绿 / vitest 42/42 / cargo test 14/14 / vite build 通过 / dev 启动冒烟无错误），以下为人工验证清单：*
-- [ ] 菜单栏菜单 → 藏书册弹窗 → 点击作品 → 主窗展开：全链路顺畅；再次唤出切对应 Tab；Esc/右上角 × 关窗
+- [ ] Dock 图标单击 → 藏书册窗口 → 点击作品 → 主窗展开：全链路顺畅；再次唤出切对应 Tab；Esc 关窗（2026-11-27 起无内嵌 ✕，关窗走红绿灯/Esc）
 - [ ] 检索响应 < 50ms；设置改动即时反映到主微窗（字号/贴边/聚焦深度/Calm 墨迹密度，且菜单勾选态同步）
 - [ ] FR-07 完整闭环；主阅读卡片仍维持 Zero-Chrome
 - [ ] `git commit -m "Phase 6 complete: 藏书册二级面板"`

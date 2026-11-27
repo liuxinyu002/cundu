@@ -24,6 +24,10 @@ fn open(app: &AppHandle<Wry>, tab: &str) -> tauri::Result<()> {
     let url = WebviewUrl::App(format!("index.html?view=library&tab={tab}").into());
     let win = WebviewWindowBuilder::new(app, LABEL, url)
         .title("藏书册 · 寸读")
+        // macOS Overlay 融合标题栏（2026-11-27 UI 统一）：原生居中标题隐藏（由前端 h1 承担），
+        // 内容延伸至红绿灯下方与暖纸内容区贯通。两方法均 `#[cfg(target_os = "macos")]`。
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
         .inner_size(640.0, 660.0)
         .min_inner_size(520.0, 520.0)
         .center()
