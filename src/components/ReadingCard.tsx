@@ -495,6 +495,8 @@ function WorkBody({
           let raf = 0;
           let persistTimer: ReturnType<typeof setTimeout> | null = null;
           const persist = (top: number, completed: boolean) => {
+            // 自存文字（ud_ 前缀）无 user_work_state 行，不落进度库（change add-collections）
+            if (work.id.startsWith("ud_")) return;
             invoke("save_scroll_progress", {
               workId: work.id,
               scrollTopPx: top,

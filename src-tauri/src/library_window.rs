@@ -40,7 +40,7 @@ fn open(app: &AppHandle<Wry>, tab: &str) -> tauri::Result<()> {
 }
 
 /// Dock 图标单击（FR-07）：已有藏书册窗口仅 show+focus（不切 Tab），
-/// 否则以收藏页新建。
+/// 否则以合集页新建。
 pub fn open_or_focus(app: &AppHandle<Wry>) {
     if let Some(win) = app.get_webview_window(LABEL) {
         let _ = win.show();
@@ -52,7 +52,7 @@ pub fn open_or_focus(app: &AppHandle<Wry>) {
 }
 
 pub fn open_library(app: &AppHandle<Wry>) {
-    if let Err(e) = open(app, "favorites") {
+    if let Err(e) = open(app, "collections") {
         log::info!("open library failed: {e}");
     }
 }

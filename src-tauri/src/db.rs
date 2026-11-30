@@ -41,7 +41,7 @@ CREATE TABLE works (
 "#;
 
 pub struct Library {
-    conn: Mutex<Connection>,
+    pub(crate) conn: Mutex<Connection>,
 }
 
 /* ---------------- 序列化 DTO（与前端 Work/WorkState 接口逐字段对齐） ---------------- */
@@ -253,6 +253,10 @@ pub fn init(app: &AppHandle<Wry>) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         conn
     };
+    // 用户侧三表（合集/自存文字）幂等补建：首启搬运的 bundled db 与其后升级
+    // 都不含用户表，统一在 copy/attach + migrate 之后补建（change add-collections D7）
+    crate::collections::ensure_schema(&conn)?;
+
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(|e| e.to_string())?;
 

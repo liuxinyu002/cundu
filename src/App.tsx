@@ -11,7 +11,7 @@ import {
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
-import type { Work } from "./types/work";
+import type { UserDocDto, Work } from "./types/work";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -22,6 +22,41 @@ import { ReadingCard } from "./components/ReadingCard";
  */
 const PARALLEL_SPEED_PX_MS = 0.55;
 const FLICK_SPEED_PX_MS = 1.2;
+
+/** 自存文字 id 前缀（collections.rs gen_id）——无 user_work_state，不进收藏/进度库 */
+const isUserDocId = (id: string) => id.startsWith("ud_");
+
+/**
+ * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6）：
+ * category="prose" 保证左对齐不居中，annotations 恒空（无注疏），
+ * preface/postscript/stanza_breaks 无值（不显示底本信息），
+ * _computed 取 user_docs 预计算字段，阅读时长同 ETL 口径（350 字/分钟，封顶 15）。
+ */
+function userDocToWork(doc: UserDocDto): Work {
+  return {
+    id: doc.id,
+    title: doc.title,
+    subtitle: null,
+    author: doc.author,
+    era_or_period: null,
+    translator: null,
+    category: "prose",
+    preface: null,
+    paragraphs: doc.paragraphs,
+    stanza_breaks: null,
+    postscript: null,
+    estimated_read_minutes: Math.max(1, Math.min(15, Math.ceil(doc.char_count / 350))),
+    annotations: [],
+    source_reference: "",
+    rights_status: "original",
+    _computed: {
+      char_count: doc.char_count,
+      layout_tier: doc.layout_tier,
+      target_width_px: doc.target_width_px,
+      content_hash: `ud:${doc.id}`,
+    },
+  };
+}
 
 export default function App() {
   const samples = useRef<{ x: number; y: number; t: number }[]>([]);
@@ -74,6 +109,44 @@ export default function App() {
           useReaderMachine.getState().expand();
         } catch (err) {
           console.error("open_work_in_panel failed:", err);
+        }
+      }),
+    ).then((unFn) => {
+      if (disposed) unFn();
+      else un = unFn;
+    });
+    return () => {
+      disposed = true;
+      un?.();
+    };
+  }, []);
+
+  // 合集页 → 主窗展开自存文字（change add-collections）：DTO 映射成 Work 形状后
+  // 入队与展开逻辑同 open_work_in_panel（插到当前游标之后、不重复入队）。
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let disposed = false;
+    import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<string>("open_user_doc_in_panel", async (e) => {
+        try {
+          const doc = await invoke<UserDocDto>("get_user_doc", { id: e.payload });
+          const work = userDocToWork(doc);
+          const lib = useLibrary.getState();
+          const existing = lib.works.findIndex((w) => w.id === work.id);
+          if (existing >= 0) {
+            useReaderMachine.setState({ queueIndex: existing });
+          } else {
+            const qi = useReaderMachine.getState().queueIndex;
+            const at = Math.min(qi + 1, lib.works.length);
+            useLibrary.setState({
+              works: [...lib.works.slice(0, at), work, ...lib.works.slice(at)],
+            });
+            useReaderMachine.setState({ queueIndex: at });
+          }
+          // 自存文字无 user_work_state（不落进度/收藏），故不 fetchState
+          useReaderMachine.getState().expand();
+        } catch (err) {
+          console.error("open_user_doc_in_panel failed:", err);
         }
       }),
     ).then((unFn) => {
@@ -160,7 +233,8 @@ export default function App() {
     const favoriteCurrent = () => {
       const m = useReaderMachine.getState();
       const w = useLibrary.getState().works[m.queueIndex];
-      if (!w) return; // 队尾结束语页无作品可收藏
+      // 队尾结束语页无作品可收藏；自存文字（ud_ 前缀）不可收藏（收藏＝策展 works 子集）
+      if (!w || isUserDocId(w.id)) return;
       useLibrary.getState().toggleFavorite(w.id);
     };
     const onKey = (e: KeyboardEvent) => {

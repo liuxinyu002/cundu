@@ -17,6 +17,54 @@ export interface Annotation {
   explanation: string;
 }
 
+/**
+ * 用户自存文字与合集（change add-collections）：collections.rs DTO 的前端镜像。
+ * snake_case 透传，不做命名转换。
+ */
+
+/** get_user_doc / create_user_doc 返回的完整 DTO */
+export interface UserDocDto {
+  id: string;
+  title: string;
+  author: string;
+  paragraphs: string[];
+  char_count: number;
+  layout_tier: LayoutTier;
+  target_width_px: number;
+  created_at: string;
+}
+
+/** list_user_docs 摘要（「我的」与添加自存文字选择器） */
+export interface UserDocSummaryDto {
+  id: string;
+  title: string;
+  author: string;
+  char_count: number;
+  layout_tier: LayoutTier;
+  created_at: string;
+}
+
+/** list_collections：系统合集（计算视图）+ 用户自建合集 */
+export interface CollectionDto {
+  id: string;
+  name: string;
+  kind: "system" | "user";
+  item_count: number;
+  created_at: string | null;
+}
+
+/** list_collection_items：多态条目（work / user_doc） */
+export interface CollectionItemDto {
+  item_kind: "work" | "user_doc";
+  item_id: string;
+  title: string;
+  subtitle: string | null;
+  author: string;
+  category: string;
+  char_count: number;
+  layout_tier: LayoutTier;
+}
+
 export interface Work {
   id: string;
   title: string;

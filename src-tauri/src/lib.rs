@@ -1,3 +1,4 @@
+mod collections;
 mod db;
 mod focus;
 mod library_window;
@@ -62,6 +63,17 @@ pub fn run() {
             db::list_favorites,
             db::list_history,
             db::search_works,
+            collections::list_collections,
+            collections::create_collection,
+            collections::rename_collection,
+            collections::delete_collection,
+            collections::list_collection_items,
+            collections::add_to_collection,
+            collections::remove_from_collection,
+            collections::create_user_doc,
+            collections::delete_user_doc,
+            collections::list_user_docs,
+            collections::get_user_doc,
             panel::get_dot_anchor,
             panel::set_dot_anchor,
             panel::nudge_dot,

@@ -194,6 +194,44 @@ CREATE TABLE daily_queue (
 );
 ```
 
+### 5.1 用户侧合集与自存文字（change `add-collections`，2026-11-30）
+
+三张用户表随 `init()` 幂等建表（`CREATE TABLE IF NOT EXISTS`），**仅存于本地 `app_data_dir`，不进随包分发的 `corner_read.db`、不进 `daily_queue` 推荐流，升级重建 `works` 时保留**：
+
+```sql
+-- 4. 用户自存纯文本（右侧阅读卡片复用，无注疏/无底本信息）
+CREATE TABLE IF NOT EXISTS user_docs (
+    id TEXT PRIMARY KEY,                      -- 'ud_' 前缀，时间戳 + 进程内序号
+    title TEXT NOT NULL,                      -- 上限 200 字
+    author TEXT NOT NULL,                     -- 上限 100 字（可填「佚名」）
+    paragraphs_json TEXT NOT NULL,            -- JSON Array: string[]（提交时按空行拆段）
+    char_count INTEGER NOT NULL,              -- 非空白字符数（含标点），与 ETL 同口径
+    layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S', 'M', 'L')),
+    target_width_px INTEGER NOT NULL,         -- 310 | 376 | 400
+    created_at TEXT NOT NULL
+);
+
+-- 5. 用户自建合集（系统合集「诗/文/故事/收藏/我的」为计算视图，不落表）
+CREATE TABLE IF NOT EXISTS collections (
+    id TEXT PRIMARY KEY,                      -- 'col_' 前缀
+    name TEXT NOT NULL,                       -- 允许重名（id 消歧），上限 100 字
+    created_at TEXT NOT NULL
+);
+
+-- 6. 合集成员关系（多态引用 works.id 或 user_docs.id；无外键，完整性由 Rust 事务校验）
+CREATE TABLE IF NOT EXISTS collection_items (
+    collection_id TEXT NOT NULL,              -- → collections.id
+    item_kind TEXT NOT NULL CHECK(item_kind IN ('work', 'user_doc')),
+    item_id TEXT NOT NULL,
+    position INTEGER NOT NULL,                -- 合集内升序，加入时 max+1
+    PRIMARY KEY (collection_id, item_kind, item_id)
+);
+```
+
+- **收藏为合集子集（轻量方案）**：收藏 = `user_work_state.is_favorite = 1` 的查询视图，不落 `collection_items` 行；S 键语义不变。
+- **删除语义**：删自建合集仅删合集与成员关系（作品/文字留存）；删自存文字在事务内级联清成员关系后删正文；`works` 只读。
+- **防御性硬上限**：正文 200,000 字，超出拒绝提交（不做业务性字数限制，不足 S/M/L 阈值时仅软提示）。
+
 ---
 
 ## 6. 入库静态校验契约（Zod Schema & CI 断言）

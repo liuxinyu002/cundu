@@ -29,6 +29,7 @@
 | 墨迹基线 | `--ll-seed 42` / 笔宽 `1.25px` / 笔压 `1.25` / 曲率 `1.6px` / 主线不透明度 `0.55`；Calm 模式曲率收敛 `0.5` |
 | 快捷键 | `Esc` 退聚焦→取消钉住→收起；`P` 钉住；`S` 收藏；`F` 聚焦；`→/J` `←/K` 切篇 |
 | 每日队列 | `daily_queue` 每日 5 篇（`0` 主推荐 + `1~4`），三体裁均衡轮换，队尾仅结束语 |
+| 合集与自存文字（P8） | 系统合集固定序「诗→文→故事→收藏→我的」；自建合集 5 个 IPC + 自存文字 4 个；档位阈值与 ETL 同源（`<60 S / 60–300 M / >300 L` → `310/376/400px`）；正文硬上限 `200_000` 字 |
 
 ## 2. 技术栈（PRD §5.1 已锁定，不再论证）
 
@@ -67,6 +68,7 @@
 | 5 | 系统集成：菜单/聚焦/多屏/全屏/引导 | 0 | +2 | 2 |
 | 6 | 藏书册二级面板与设置生效 | 0 | +4 | 1–2 |
 | 7 | 打磨与 DMG 发布（语料 60→120 扩编经操作者决议移除，定格 61 篇） | 0 | 0 | 1–2（语料内容可并行） |
+| 8 | 合集与自存文字（change `add-collections`） | 3 | +11 | 2 |
 
 排序逻辑：**最高技术风险前置**（P1 验证 PRD §6.2 全部三项——NSPanel 零抢焦是整个产品的存在前提）；数据基座（P2）先于排印（P3），因为三档排版必须用真实差异语料验证；交互深化（P4）与系统集成（P5）依赖前三阶段的稳定底座。
 
@@ -452,6 +454,63 @@
 
 ---
 
+## Phase 8 — 合集与自存文字 ◐ 代码完成（2026-11-30，人工验证待进行）
+
+*目标：藏书册新增「合集」页——五个系统合集 + 用户自建合集 CRUD + 纯文本粘贴自有读物，点击条目在主窗展开阅读；自有内容纯本地、不进推荐流。*
+*依赖：Phase 6（二级窗口）+ Phase 7（发布基线）*
+*工作量：1–2 会话（change `add-collections`）*
+
+### What's New
+- 合集 Tab（取代原收藏 Tab，Tab 序 `collections | history | shortcuts | settings`）；收藏以「系统合集之一」形态保留（零迁移）
+- 系统合集固定序：诗 / 文 / 故事 / 收藏 / 我的（计算视图，不落表）
+- 用户自建合集：新建 / 改名 / 删除 / 加条目 / 移条目
+- 自存文字（`user_docs`）：粘贴或输入纯文本，`title`/`author` 必填，按空行拆段，档位自动识别 + 软提示，无注疏/无底本信息
+- 三张用户侧表：`user_docs` / `collections` / `collection_items`（`init()` 幂等建表，永不进随包库与推荐流）
+
+### IPC
+- `list_collections` / `create_collection(name)` / `rename_collection(id,name)` / `delete_collection(id)` / `list_collection_items(id)`
+- `add_to_collection(id,item_kind,item_id)` / `remove_from_collection(id,item_kind,item_id)`
+- `create_user_doc(title,author,text)` / `delete_user_doc(id)` / `get_user_doc(id)` / `list_user_docs`
+- （事件）`open_user_doc_in_panel`（与 `open_work_in_panel` 平行）
+- 新 capability `library-close`（仅授 library 窗 `core:window:allow-close`，修 P6 遗留：点击条目后关窗缺权限）
+
+### Task Checklist
+
+#### 数据层与 IPC（`src-tauri/src/collections.rs`）
+- [x] 三表 DDL 常量 + `ensure_schema()`，由 `db::init()` 在 copy/attach + migrate 之后幂等执行（D7/D10：DDL 与 handler 收敛到独立模块，`db.rs` 仅保留 init 流程）
+- [x] 档位工具 `char_count_of` / `layout_tier_of`（阈值与 ETL 同源，单测锁定 59/60/300/301）
+- [x] `gen_id("ud"/"col")` 时间戳 + 进程内序号，单测批量 10k 无碰撞
+- [x] 合集 CRUD（系统 5 合集单次聚合计数，用户合集 `LEFT JOIN` 免 N+1）
+- [x] 条目增删（事务内校验目标存在、`position=max+1`、重复添加幂等；`work` + `user_doc` 多态）
+- [x] 自存文字四命令（空行拆段、档位落库、`delete` 级联清成员关系、200k 字硬上限）
+- [x] 全部 handler 注册进 `lib.rs` `generate_handler!`
+
+#### 前端合集 Tab（`src/library/LibraryApp.tsx`）
+- [x] 「合集」Tab 取代收藏 Tab；原检索条随 Tab 合并上移至合集页顶层（保留 `search_works` 能力，空查询回退合集列表）
+- [x] 合集列表：系统固定序 + 「我的合集」（`created_at` 倒序，新建置顶）+ 新建入口
+- [x] 合集详情：条目按 `position` 升序；自建合集可加策展作品 / 自存文字、可移除；收藏合集移除 = 取消收藏
+- [x] 粘贴表单：必填校验、软提示「当前 N 字 → 档位 X」、超 200k 字拒绍提交、提交中 loading 态
+- [x] 删除二次确认：删自建合集（提示条目留存）与删自存文字
+
+#### 主窗阅读链路
+- [x] `App.tsx` 监听 `open_user_doc_in_panel` → `get_user_doc` → 映射成 `Work`（`category="prose"` 左对齐、`annotations=[]`、`_computed` 取自预计算、阅读时长同 ETL 口径）→ 入队并展开
+- [x] `src/types/work.ts` 新增 `UserDocDto` / `UserDocSummaryDto` / `CollectionDto` / `CollectionItemDto`
+- [x] 自存文字不落 `user_work_state`：`S` 键与 `save_scroll_progress` 对 `ud_` 前缀跳过（收藏＝策展 works 子集）
+
+#### 测试与回归
+- [x] `cargo test` 25/25（新增 11 项：档位边界 / id 唯一 / 拆段 / 合集 CRUD / 删除保留条目 / 多态条目 / 系统合集解析 / 级联删除 / 输入边界）
+- [x] `pnpm test` 47/47 + `tsc --noEmit` 全绿 + `vite build` / `cargo build` 通过
+- [x] 升级路径实测：既有安装 db（仅 3 表）启动后补建 3 张用户表，`works`/`user_work_state` 不丢
+- [ ] 人工验证（操作者）：新建合集 → 加作品 → 粘贴自存文字 → 从合集点击两类条目均主窗展开 → 删自存文字/删合集后条目留存；`daily_queue` 不含自存文字
+
+### Definition of Done
+- [x] 代码就绪：`cargo test` 25/25 / `pnpm test` 47/47 / `tsc` 全绿 / `vite build` 通过
+- [x] 文档回改：`docs/prd.md`（Non-Goal 回撤为「仅支持纯文本粘贴/输入」）、`docs/data.md` §5.1（三张新表契约）、本文件 Phase 8
+- [ ] 操作者人工验收（见上）；完毕后归档 change：`openspec archive add-collections`
+- [x] `git commit -m "feat(P8): 合集与自存文字——系统合集 + 自建合集 + 纯文本自有读物"`（commit `PENDING`）
+
+---
+
 ## 5. 明确不做（v1，防范围蔓延）
 
 - 实时协同/多用户/云同步 —— 本地优先是产品原则
@@ -475,7 +534,13 @@
 | `get_settings` / `set_settings` | P5 | 读写 | 偏好持久化（`常用 ▸` 切换与设置页共用） |
 | `list_favorites()` / `list_history()` | P6 | 读 | 藏书册列表 |
 | `search_works(query)` | P6 | 读 | 本地检索 |
+| `list_collections()` | P8 | 读 | 系统 5 合集（含计数）+ 用户合集 |
+| `create_collection(name)` / `rename_collection(id,name)` / `delete_collection(id)` | P8 | 写 | 自建合集 CRUD |
+| `list_collection_items(id)` | P8 | 读 | 合集条目（系统合集按查询解析） |
+| `add_to_collection(id,item_kind,item_id)` / `remove_from_collection(...)` | P8 | 写 | 合集条目增删（多态引用） |
+| `create_user_doc(title,author,text)` / `delete_user_doc(id)` / `get_user_doc(id)` / `list_user_docs()` | P8 | 读写 | 自存纯文本（拆段/档位/级联删除） |
 | （事件）`open_work_in_panel` | P6 | emit | 弹窗 → 主窗展开 |
+| （事件）`open_user_doc_in_panel` | P8 | emit | 合集 → 主窗展开自存文字 |
 | （事件）fullscreen-changed / monitor-changed | P1/P5 | emit | 系统环境感知 |
 
 ## 7. 假设与待决问题

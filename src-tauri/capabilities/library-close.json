@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "library-close",
+  "description": "藏书册窗口点击条目后关闭自身（core:default 不含 window:allow-close；仅授 library 窗，主微窗零新增权限）",
+  "windows": ["library"],
+  "permissions": ["core:window:allow-close"]
+}

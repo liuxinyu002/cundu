@@ -4,9 +4,9 @@
  * 独立 WebView 窗口（普通可激活窗口，Rust 侧 library_window.rs 创建；2026-11-27 UI 统一：
  * macOS Overlay 融合标题栏 + 暖纸内容区直排，无 Dialog 遮罩/内嵌 ✕）。
  * 仅从 Dock 图标单击唤出（原生菜单已移除）；目标 Tab 经 URL query（?view=library&tab=…）首注入，
- * 再次唤出经 library:navigate 事件切换。四个 Tab：藏书册（收藏 + 检索）、
- * 历史、快捷键、设置。点击作品 → emit open_work_in_panel 到主窗展开并
- * 关闭本窗口。
+ * 再次唤出经 library:navigate 事件切换。四个 Tab：合集（change add-collections 取代原收藏 Tab）、
+ * 历史、快捷键、设置。点击条目 → emit open_work_in_panel / open_user_doc_in_panel
+ * 到主窗展开并关闭本窗口。
  *
  * 偏好读写复用 useSettings（get_settings/set_settings + settings:changed
  * 全局广播，与主窗、常用 ▸ 菜单三方联动）。
@@ -24,8 +24,9 @@ import { Command, CommandInput } from "@/components/ui/command";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { useSettings, type FocusDepth, type FontScale } from "@/stores/useSettings";
+import type { CollectionDto, CollectionItemDto, UserDocSummaryDto } from "@/types/work";
 
-type TabKey = "favorites" | "history" | "shortcuts" | "settings";
+type TabKey = "collections" | "history" | "shortcuts" | "settings";
 
 /** db.rs LibraryItemDto（snake_case 透传） */
 interface LibraryItemDto {
@@ -50,9 +51,26 @@ const CATEGORY_LABEL: Record<string, string> = {
   story: "故事",
 };
 
+/** 系统合集 id（与 collections.rs 常量一一对应） */
+const SYS_FAVORITES = "sys_favorites";
+const SYS_MINE = "sys_mine";
+
+/** 防御性硬上限（D13）：与 collections.rs MAX_DOC_CHARS 同值 */
+const MAX_DOC_CHARS = 200_000;
+
 /** DESIGN §5 排印 Token（与 ReadingCard 同源的内联写法） */
 const FONT_READING = { fontFamily: "var(--cr-font-reading)" } as const;
 const FONT_META = { fontFamily: "var(--cr-font-meta)" } as const;
+
+/** 表单与操作控件（DESIGN §5 Token：次级墨描边 + 暖纸 hover，聚焦/危险态朱砂） */
+const INPUT_CLASS =
+  "w-full rounded-md border border-ink-muted/45 bg-transparent px-2.5 py-1.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-red disabled:pointer-events-none disabled:text-ink-muted";
+const BTN_CLASS =
+  "rounded-md border border-ink-muted/45 px-2.5 py-1 font-hand text-xs text-ink transition-colors hover:bg-paper-shade disabled:pointer-events-none disabled:text-ink-muted";
+const BTN_RED_CLASS =
+  "rounded-md border border-red/50 px-2.5 py-1 font-hand text-xs text-red transition-colors hover:bg-paper-shade disabled:pointer-events-none disabled:opacity-60";
+const ROW_ACTION_CLASS =
+  "shrink-0 rounded-md px-2 py-1 font-hand text-xs text-ink-muted transition-colors hover:bg-paper-shade hover:text-red";
 
 /** 「已读完」朱砂印章徽标（DESIGN §3.2 印章语言；纯 CSS 确定性，无引擎开销） */
 function ReadDoneStamp() {
@@ -92,41 +110,95 @@ function RowDivider({ seedKey }: { seedKey: string }) {
   );
 }
 
-/** 收藏/历史条目：点击 → 主窗展开该作品并关闭本窗口 */
-function WorkRow({ item, note }: { item: LibraryItemDto; note: string }) {
+/** 列表行归一形状：策展作品与自存文字共用同一行渲染 */
+interface RowItem {
+  /** React key（collection_items 混排时用 kind+id 消歧） */
+  key: string;
+  id: string;
+  kind: "work" | "user_doc";
+  title: string;
+  subtitle: string | null;
+  author: string;
+  era_or_period: string | null;
+  category: string;
+  char_count: number;
+  read_completed?: boolean;
+}
+
+const workRowItem = (w: LibraryItemDto): RowItem => ({
+  key: w.id,
+  id: w.id,
+  kind: "work",
+  title: w.title,
+  subtitle: w.subtitle,
+  author: w.author,
+  era_or_period: w.era_or_period,
+  category: w.category,
+  char_count: w.char_count,
+  read_completed: w.read_completed,
+});
+
+const collectionRowItem = (i: CollectionItemDto): RowItem => ({
+  key: `${i.item_kind}|${i.item_id}`,
+  id: i.item_id,
+  kind: i.item_kind,
+  title: i.title,
+  subtitle: i.subtitle,
+  author: i.author,
+  era_or_period: null,
+  category: i.category,
+  char_count: i.char_count,
+});
+
+/** 条目行：点击 → 主窗展开并关闭本窗口；action 为行尾操作（移除/删除） */
+function ItemRow({
+  item,
+  note,
+  action,
+}: {
+  item: RowItem;
+  note?: string;
+  action?: React.ReactNode;
+}) {
   const openInMain = () => {
-    emit("open_work_in_panel", item.id)
+    const event = item.kind === "user_doc" ? "open_user_doc_in_panel" : "open_work_in_panel";
+    emit(event, item.id)
       .then(() => getCurrentWindow().close())
-      .catch((e) => console.error("open_work_in_panel emit failed:", e));
+      .catch((e) => console.error(`${event} emit failed:`, e));
   };
   return (
-    <button
-      type="button"
-      onClick={openInMain}
-      className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-paper-shade"
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-semibold text-ink" style={FONT_READING}>
-          【{item.title}】
-          {item.subtitle && (
-            <span className="text-ink-soft"> · {item.subtitle}</span>
+    <div className="flex items-start gap-1">
+      <button
+        type="button"
+        onClick={openInMain}
+        className="min-w-0 flex-1 rounded-md px-3 py-2 text-left transition-colors hover:bg-paper-shade"
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="font-semibold text-ink" style={FONT_READING}>
+            【{item.title}】
+            {item.subtitle && <span className="text-ink-soft"> · {item.subtitle}</span>}
+          </span>
+          {note && (
+            <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+              {note}
+            </span>
           )}
-        </span>
-        <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
-          {note}
-        </span>
-      </div>
-      <div className="flex items-center gap-2 text-sm text-ink-soft">
-        <span>
-          {item.era_or_period ? `〔${item.era_or_period}〕` : ""}
-          {item.author}
-        </span>
-        <span className="text-xs text-ink-muted" style={FONT_META}>
-          {CATEGORY_LABEL[item.category] ?? item.category} · {item.char_count} 字
-        </span>
-        {item.read_completed && <ReadDoneStamp />}
-      </div>
-    </button>
+        </div>
+        <div className="flex items-center gap-2 text-sm text-ink-soft">
+          <span>
+            {item.era_or_period ? `〔${item.era_or_period}〕` : ""}
+            {item.author}
+          </span>
+          <span className="text-xs text-ink-muted" style={FONT_META}>
+            {item.kind === "user_doc"
+              ? `自存 · ${item.char_count} 字`
+              : `${CATEGORY_LABEL[item.category] ?? item.category} · ${item.char_count} 字`}
+          </span>
+          {item.read_completed && <ReadDoneStamp />}
+        </div>
+      </button>
+      {action}
+    </div>
   );
 }
 
@@ -134,33 +206,25 @@ function EmptyHint({ text }: { text: string }) {
   return <p className="py-10 text-center text-sm text-ink-muted">{text}</p>;
 }
 
-/* ---------------- 藏书册 Tab：手绘框检索 + 收藏列表 ---------------- */
+function ErrorHint({ text }: { text: string }) {
+  return (
+    <p className="text-xs text-red" style={FONT_META}>
+      {text}
+    </p>
+  );
+}
 
-function FavoritesTab() {
-  const [favorites, setFavorites] = useState<LibraryItemDto[]>([]);
-  const [results, setResults] = useState<LibraryItemDto[] | null>(null); // null = 未在检索态
+/** 检索条（原收藏 Tab 的本地检索，随 Tab 合并移入合集页顶层） */
+function useWorkSearch() {
   const [query, setQuery] = useState("");
+  const [results, setResults] = useState<LibraryItemDto[] | null>(null); // null = 未在检索态
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const loadFavorites = useCallback(() => {
-    invoke<LibraryItemDto[]>("list_favorites")
-      .then((rows) => {
-        debug(`[library] list_favorites rows=${rows.length}`);
-        setFavorites(rows);
-      })
-      .catch((e) => {
-        debug(`[library] list_favorites FAILED: ${String(e)}`);
-        console.error("list_favorites failed:", e);
-      });
-  }, []);
-
-  useEffect(loadFavorites, [loadFavorites]);
 
   const onQueryChange = (q: string) => {
     setQuery(q);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!q.trim()) {
-      setResults(null); // 空查询回退收藏列表
+      setResults(null); // 空查询回退合集列表
       return;
     }
     debounceRef.current = setTimeout(() => {
@@ -170,7 +234,65 @@ function FavoritesTab() {
     }, 150);
   };
 
-  const list = results ?? favorites;
+  return { query, results, onQueryChange };
+}
+
+/* ---------------- 合集 Tab：系统合集 + 我的合集 + 新建 ---------------- */
+
+function CollectionsTab() {
+  const [collections, setCollections] = useState<CollectionDto[] | null>(null);
+  const [current, setCurrent] = useState<CollectionDto | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { query, results, onQueryChange } = useWorkSearch();
+
+  const reload = useCallback(() => {
+    invoke<CollectionDto[]>("list_collections")
+      .then((rows) => {
+        debug(`[library] list_collections rows=${rows.length}`);
+        setCollections(rows);
+      })
+      .catch((e) => {
+        debug(`[library] list_collections FAILED: ${String(e)}`);
+        console.error("list_collections failed:", e);
+        setCollections([]);
+      });
+  }, []);
+
+  useEffect(reload, [reload]);
+
+  const createCollection = () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    invoke<CollectionDto>("create_collection", { name })
+      .then(() => {
+        setName("");
+        setCreating(false);
+        reload();
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  if (current) {
+    return (
+      <CollectionDetail
+        collection={current}
+        onBack={() => {
+          setCurrent(null);
+          reload();
+        }}
+        onRenamed={(next) => setCurrent(next)}
+      />
+    );
+  }
+
+  const system = collections?.filter((c) => c.kind === "system") ?? [];
+  const mine = collections?.filter((c) => c.kind === "user") ?? [];
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {/* sheet={false}：不渲染 Paper 底块/投影/渐变，仅留 commandInputRecipe 手绘双轨底线 */}
@@ -181,25 +303,672 @@ function FavoritesTab() {
           onValueChange={onQueryChange}
         />
       </Command>
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        {list.length === 0 ? (
-          results !== null ? (
+
+      {results !== null ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {results.length === 0 ? (
             <EmptyHint text="无匹配作品" />
           ) : (
-            <EmptyHint text="还没有收藏。展开作品后按 S 键收藏。" />
-          )
+            <div className="flex flex-col gap-1">
+              {results.map((w, i) => (
+                <Fragment key={w.id}>
+                  <ItemRow item={workRowItem(w)} note={w.favorited_at?.slice(5, 10) ?? ""} />
+                  {i < results.length - 1 && <RowDivider seedKey={w.id} />}
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {collections === null ? (
+            <EmptyHint text="载入中…" />
+          ) : (
+            <div className="flex flex-col gap-1">
+              {system.map((c, i) => (
+                <Fragment key={c.id}>
+                  <CollectionRow collection={c} onOpen={() => setCurrent(c)} />
+                  {i < system.length - 1 && <RowDivider seedKey={c.id} />}
+                </Fragment>
+              ))}
+
+              <div className="mt-4 flex items-center justify-between">
+                <h3 className="font-hand text-xs text-ink-soft">我的合集</h3>
+                {!creating && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreating(true);
+                      setError(null);
+                    }}
+                    className="flex items-center gap-1 font-hand text-xs text-ink-muted transition-colors hover:text-red"
+                  >
+                    <Icon name="plus" className="size-3.5" />
+                    新建合集
+                  </button>
+                )}
+              </div>
+
+              {creating && (
+                <form
+                  className="flex flex-col gap-1.5 py-1"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    createCollection();
+                  }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      autoFocus
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="合集名称"
+                      maxLength={100}
+                      className={INPUT_CLASS}
+                    />
+                    <button type="submit" disabled={!name.trim() || busy} className={BTN_CLASS}>
+                      {busy ? "创建中…" : "创建"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setCreating(false);
+                        setName("");
+                        setError(null);
+                      }}
+                      className={BTN_CLASS}
+                    >
+                      取消
+                    </button>
+                  </div>
+                  {error && <ErrorHint text={error} />}
+                </form>
+              )}
+
+              {mine.length === 0 ? (
+                <p className="py-6 text-center text-sm text-ink-muted">
+                  还没有自建合集。
+                </p>
+              ) : (
+                mine.map((c, i) => (
+                  <Fragment key={c.id}>
+                    <CollectionRow collection={c} onOpen={() => setCurrent(c)} />
+                    {i < mine.length - 1 && <RowDivider seedKey={c.id} />}
+                  </Fragment>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CollectionRow({
+  collection,
+  onOpen,
+}: {
+  collection: CollectionDto;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-baseline justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors hover:bg-paper-shade"
+    >
+      <span className="min-w-0 truncate font-semibold text-ink" style={FONT_READING}>
+        {collection.name}
+      </span>
+      <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+        {collection.item_count} 篇
+      </span>
+    </button>
+  );
+}
+
+/* ---------------- 合集详情：条目列表 + 添加选择器 + 删除确认 ---------------- */
+
+function CollectionDetail({
+  collection,
+  onBack,
+  onRenamed,
+}: {
+  collection: CollectionDto;
+  onBack: () => void;
+  onRenamed: (next: CollectionDto) => void;
+}) {
+  const [items, setItems] = useState<CollectionItemDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [picker, setPicker] = useState<null | "work" | "user_doc">(null);
+  const [pasting, setPasting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(collection.name);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  /** 待确认删除的自存文字 id（二次确认） */
+  const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const editable = collection.kind === "user";
+  const isFavorites = collection.id === SYS_FAVORITES;
+  const isMine = collection.id === SYS_MINE;
+
+  const loadItems = useCallback(() => {
+    invoke<CollectionItemDto[]>("list_collection_items", { id: collection.id })
+      .then((rows) => {
+        debug(`[library] list_collection_items(${collection.id}) rows=${rows.length}`);
+        setItems(rows);
+      })
+      .catch((e) => {
+        debug(`[library] list_collection_items FAILED: ${String(e)}`);
+        console.error("list_collection_items failed:", e);
+        setItems([]);
+      });
+  }, [collection.id]);
+
+  useEffect(loadItems, [loadItems]);
+
+  const addItem = (item_kind: "work" | "user_doc", item_id: string) => {
+    setBusy(true);
+    setError(null);
+    invoke("add_to_collection", { id: collection.id, itemKind: item_kind, itemId: item_id })
+      .then(() => {
+        setPicker(null);
+        loadItems();
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  const removeItem = (item_kind: "work" | "user_doc", item_id: string) => {
+    setError(null);
+    invoke("remove_from_collection", { id: collection.id, itemKind: item_kind, itemId: item_id })
+      .then(loadItems)
+      .catch((e) => setError(String(e)));
+  };
+
+  const deleteDoc = (id: string) => {
+    setBusy(true);
+    setError(null);
+    invoke("delete_user_doc", { id })
+      .then(() => {
+        setConfirmDoc(null);
+        loadItems();
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  const rename = () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    invoke("rename_collection", { id: collection.id, name })
+      .then(() => {
+        onRenamed({ ...collection, name: name.trim() });
+        setRenaming(false);
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  const removeCollection = () => {
+    setBusy(true);
+    setError(null);
+    invoke("delete_collection", { id: collection.id })
+      .then(() => onBack())
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="返回合集列表"
+          className="flex items-center gap-1 font-hand text-xs text-ink-muted transition-colors hover:text-red"
+        >
+          <Icon name="chevron-left" className="size-3.5" />
+          合集
+        </button>
+        {renaming ? (
+          <form
+            className="flex min-w-0 flex-1 items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              rename();
+            }}
+          >
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              className={INPUT_CLASS}
+            />
+            <button type="submit" disabled={!name.trim() || busy} className={BTN_CLASS}>
+              {busy ? "保存中…" : "保存"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setRenaming(false);
+                setName(collection.name);
+                setError(null);
+              }}
+              className={BTN_CLASS}
+            >
+              取消
+            </button>
+          </form>
+        ) : (
+          <>
+            <h2 className="min-w-0 flex-1 truncate font-semibold text-ink" style={FONT_READING}>
+              {collection.name}
+            </h2>
+            <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+              {items?.length ?? collection.item_count} 篇
+            </span>
+            {editable && (
+              <>
+                <button
+                  type="button"
+                  aria-label="重命名合集"
+                  onClick={() => {
+                    setRenaming(true);
+                    setError(null);
+                  }}
+                  className={ROW_ACTION_CLASS}
+                >
+                  <Icon name="pencil" className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="删除合集"
+                  onClick={() => {
+                    setConfirmDelete(true);
+                    setError(null);
+                  }}
+                  className={ROW_ACTION_CLASS}
+                >
+                  <Icon name="trash" className="size-3.5" />
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      {confirmDelete && (
+        <div className="flex shrink-0 items-center gap-2 rounded-md bg-paper-shade px-2.5 py-1.5">
+          <span className="flex-1 text-xs text-ink-soft">
+            删除合集「{collection.name}」？合集内的作品与文字不会被删除。
+          </span>
+          <button type="button" disabled={busy} onClick={removeCollection} className={BTN_RED_CLASS}>
+            确认删除
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmDelete(false)}
+            className={BTN_CLASS}
+          >
+            取消
+          </button>
+        </div>
+      )}
+
+      {error && <ErrorHint text={error} />}
+
+      {/* 添加入口：自建合集可加策展作品与自存文字；「我的」可粘贴新文字 */}
+      {(editable || isMine) && (
+        <div className="flex shrink-0 items-center gap-2">
+          {editable && (
+            <>
+              <button
+                type="button"
+                onClick={() => setPicker(picker === "work" ? null : "work")}
+                className={BTN_CLASS}
+              >
+                添加现有作品
+              </button>
+              <button
+                type="button"
+                onClick={() => setPicker(picker === "user_doc" ? null : "user_doc")}
+                className={BTN_CLASS}
+              >
+                添加自存文字
+              </button>
+            </>
+          )}
+          {isMine && (
+            <button
+              type="button"
+              onClick={() => {
+                setPasting((v) => !v);
+                setPicker(null);
+              }}
+              className={BTN_CLASS}
+            >
+              {pasting ? "收起粘贴" : "粘贴新文字"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {picker === "work" && (
+        <WorkPicker onPick={(item) => addItem("work", item.item_id)} onClose={() => setPicker(null)} />
+      )}
+      {picker === "user_doc" && (
+        <DocPicker onPick={(doc) => addItem("user_doc", doc.id)} onClose={() => setPicker(null)} />
+      )}
+      {pasting && (
+        <PasteForm
+          onCreated={() => {
+            setPasting(false);
+            loadItems();
+          }}
+          onClose={() => setPasting(false)}
+        />
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        {items === null ? (
+          <EmptyHint text="载入中…" />
+        ) : items.length === 0 ? (
+          <EmptyHint text={editable ? "合集里还没有条目。" : "这里还空着。"} />
         ) : (
           <div className="flex flex-col gap-1">
-            {list.map((w, i) => (
-              <Fragment key={w.id}>
-                <WorkRow item={w} note={w.favorited_at?.slice(5, 10) ?? ""} />
-                {i < list.length - 1 && <RowDivider seedKey={w.id} />}
-              </Fragment>
-            ))}
+            {items.map((item, i) => {
+              const row = collectionRowItem(item);
+              const removable = editable || (isFavorites && item.item_kind === "work");
+              const deletable = isMine && item.item_kind === "user_doc";
+              return (
+                <Fragment key={row.key}>
+                  <ItemRow
+                    item={row}
+                    action={
+                      deletable ? (
+                        confirmDoc === item.item_id ? (
+                          <span className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => deleteDoc(item.item_id)}
+                              className={BTN_RED_CLASS}
+                            >
+                              确认删除
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmDoc(null)}
+                              className={BTN_CLASS}
+                            >
+                              取消
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDoc(item.item_id)}
+                            className={ROW_ACTION_CLASS}
+                          >
+                            删除
+                          </button>
+                        )
+                      ) : removable ? (
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.item_kind, item.item_id)}
+                          className={ROW_ACTION_CLASS}
+                        >
+                          {isFavorites ? "取消收藏" : "移除"}
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                  {i < items.length - 1 && <RowDivider seedKey={row.key} />}
+                </Fragment>
+              );
+            })}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** 添加现有作品选择器：三分体裁系统合集合并为全量作品池，本地过滤（无新增 IPC） */
+function WorkPicker({
+  onPick,
+  onClose,
+}: {
+  onPick: (item: CollectionItemDto) => void;
+  onClose: () => void;
+}) {
+  const [works, setWorks] = useState<CollectionItemDto[] | null>(null);
+  const [filter, setFilter] = useState("");
+
+  useEffect(() => {
+    Promise.all(
+      ["sys_poem", "sys_prose", "sys_story"].map((id) =>
+        invoke<CollectionItemDto[]>("list_collection_items", { id }),
+      ),
+    )
+      .then((groups) => setWorks(groups.flat()))
+      .catch((e) => {
+        console.error("list_collection_items failed:", e);
+        setWorks([]);
+      });
+  }, []);
+
+  const keyword = filter.trim();
+  const list = (works ?? []).filter(
+    (w) => !keyword || w.title.includes(keyword) || w.author.includes(keyword),
+  );
+
+  return (
+    <div className="flex max-h-56 shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2">
+      <div className="flex items-center gap-1.5">
+        <input
+          autoFocus
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="按标题或作者筛选…"
+          className={INPUT_CLASS}
+        />
+        <button type="button" onClick={onClose} className={BTN_CLASS}>
+          收起
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {works === null ? (
+          <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
+        ) : list.length === 0 ? (
+          <p className="py-3 text-center text-xs text-ink-muted">无匹配作品</p>
+        ) : (
+          list.map((w) => (
+            <button
+              key={w.item_id}
+              type="button"
+              onClick={() => onPick(w)}
+              className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-background"
+            >
+              <span className="min-w-0 truncate text-sm text-ink" style={FONT_READING}>
+                {w.title}
+                <span className="text-ink-soft"> · {w.author}</span>
+              </span>
+              <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+                {CATEGORY_LABEL[w.category] ?? w.category}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 添加自存文字选择器 */
+function DocPicker({
+  onPick,
+  onClose,
+}: {
+  onPick: (doc: UserDocSummaryDto) => void;
+  onClose: () => void;
+}) {
+  const [docs, setDocs] = useState<UserDocSummaryDto[] | null>(null);
+
+  useEffect(() => {
+    invoke<UserDocSummaryDto[]>("list_user_docs")
+      .then(setDocs)
+      .catch((e) => {
+        console.error("list_user_docs failed:", e);
+        setDocs([]);
+      });
+  }, []);
+
+  return (
+    <div className="flex max-h-56 shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2">
+      <div className="flex items-center justify-between">
+        <span className="font-hand text-xs text-ink-soft">选择自存文字</span>
+        <button type="button" onClick={onClose} className={BTN_CLASS}>
+          收起
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {docs === null ? (
+          <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
+        ) : docs.length === 0 ? (
+          <p className="py-3 text-center text-xs text-ink-muted">
+            还没有自存文字，去「我的」粘贴一篇。
+          </p>
+        ) : (
+          docs.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => onPick(d)}
+              className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-background"
+            >
+              <span className="min-w-0 truncate text-sm text-ink" style={FONT_READING}>
+                {d.title}
+                <span className="text-ink-soft"> · {d.author}</span>
+              </span>
+              <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+                {d.char_count} 字 · {d.layout_tier}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 档位软提示口径：与 collections.rs layout_tier_of 同源（<60 S / 60–300 M / >300 L） */
+function tierOf(count: number): "S" | "M" | "L" {
+  if (count < 60) return "S";
+  if (count <= 300) return "M";
+  return "L";
+}
+
+/** 正文非空白字符数（含标点），与 ETL / collections.rs char_count_of 同口径 */
+function docCharCount(text: string): number {
+  return [...text.replace(/\s/g, "")].length;
+}
+
+/** 粘贴/输入新文字表单（title/author 必填，正文按空行拆段由 Rust 侧完成） */
+function PasteForm({ onCreated, onClose }: { onCreated: () => void; onClose: () => void }) {
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const count = docCharCount(text);
+  const tooLong = [...text].length > MAX_DOC_CHARS;
+  const canSubmit = !!title.trim() && !!author.trim() && count > 0 && !tooLong && !busy;
+
+  const submit = () => {
+    if (!canSubmit) {
+      if (!title.trim()) setError("请输入标题");
+      else if (!author.trim()) setError("请输入作者");
+      else if (count === 0) setError("请输入正文");
+      else if (tooLong) setError("内容过长");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    invoke("create_user_doc", { title, author, text })
+      .then(() => {
+        setTitle("");
+        setAuthor("");
+        setText("");
+        onCreated();
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <form
+      className="flex shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div className="flex items-center gap-1.5">
+        <input
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="标题（必填）"
+          maxLength={200}
+          className={INPUT_CLASS}
+        />
+        <input
+          value={author}
+          onChange={(e) => setAuthor(e.target.value)}
+          placeholder="作者（必填，可填「佚名」）"
+          maxLength={100}
+          className={INPUT_CLASS}
+        />
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="粘贴或输入正文，空行分段…"
+        rows={6}
+        className={`${INPUT_CLASS} resize-y leading-relaxed`}
+        style={FONT_READING}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-ink-muted" style={FONT_META}>
+          {tooLong
+            ? `当前 ${count} 字 · 超出上限 ${MAX_DOC_CHARS} 字，无法提交`
+            : count > 0
+              ? `当前 ${count} 字 → 档位 ${tierOf(count)}`
+              : "空行分段，档位随字数自动识别"}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          <button type="submit" disabled={busy} className={BTN_CLASS}>
+            {busy ? "保存中…" : "保存到我的"}
+          </button>
+          <button type="button" disabled={busy} onClick={onClose} className={BTN_CLASS}>
+            取消
+          </button>
+        </span>
+      </div>
+      {error && <ErrorHint text={error} />}
+    </form>
   );
 }
 
@@ -226,7 +995,7 @@ function HistoryTab() {
       <div className="flex flex-col gap-1">
         {items.map((w, i) => (
           <Fragment key={w.id}>
-            <WorkRow item={w} note={w.last_opened_at?.slice(5, 16) ?? ""} />
+            <ItemRow item={workRowItem(w)} note={w.last_opened_at?.slice(5, 16) ?? ""} />
             {i < items.length - 1 && <RowDivider seedKey={w.id} />}
           </Fragment>
         ))}
@@ -339,9 +1108,9 @@ function SettingsTab() {
 export default function LibraryApp() {
   const initialTab = (): TabKey => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    return (["favorites", "history", "shortcuts", "settings"] as const).includes(t as TabKey)
+    return (["collections", "history", "shortcuts", "settings"] as const).includes(t as TabKey)
       ? (t as TabKey)
-      : "favorites";
+      : "collections";
   };
   const [tab, setTab] = useState<TabKey>(initialTab);
   const inkMode = useSettings((s) => s.inkMode);
@@ -410,13 +1179,13 @@ export default function LibraryApp() {
               `:focus-visible` 从而浮出 tabs-ink 的手绘 focus 环（圆角框）——此处隐藏 focus 层
               并去掉 CSS 兜底 outline；焦点即激活项，下划线本身承担状态/焦点指示。 */}
           <TabsList variant="line" className="shrink-0 [&_[data-layer=focus]]:hidden [&_[data-slot=tabs-trigger]]:focus-visible:outline-none">
-            <TabsTrigger value="favorites"><Icon name="heart" />藏书册</TabsTrigger>
+            <TabsTrigger value="collections"><Icon name="folder" />合集</TabsTrigger>
             <TabsTrigger value="history"><Icon name="clock" />历史</TabsTrigger>
             <TabsTrigger value="shortcuts"><Icon name="command" />快捷键</TabsTrigger>
             <TabsTrigger value="settings"><Icon name="settings" />设置</TabsTrigger>
           </TabsList>
-          <TabsContent value="favorites" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
-            <FavoritesTab />
+          <TabsContent value="collections" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CollectionsTab />
           </TabsContent>
           <TabsContent value="history" className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
             <HistoryTab />
