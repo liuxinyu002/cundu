@@ -510,7 +510,7 @@
 - [x] 代码就绪：`cargo test` 29/29 / `pnpm test` 47/47 / `tsc` 全绿 / `vite build` 通过
 - [x] 文档回改：`docs/prd.md`（Non-Goal 回撤为「仅支持纯文本粘贴/输入」）、`docs/data.md` §5.1（三张新表契约）、本文件 Phase 8
 - [ ] 操作者人工验收（见上）；完毕后归档 change：`openspec archive add-collections`
-- [x] `git commit -m "feat(P8): 合集与自存文字——系统合集 + 自建合集 + 纯文本自有读物"`（commit `0c95f8d`；历史记录补强 `PENDING`）
+- [x] `git commit -m "feat(P8): 合集与自存文字——系统合集 + 自建合集 + 纯文本自有读物"`（commit `0c95f8d`；历史记录补强 `250da65`）
 
 ---
 
