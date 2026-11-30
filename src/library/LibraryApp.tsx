@@ -447,7 +447,7 @@ function CollectionDetail({
 }) {
   const [items, setItems] = useState<CollectionItemDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [picker, setPicker] = useState<null | "work" | "user_doc">(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(collection.name);
@@ -480,7 +480,7 @@ function CollectionDetail({
     setError(null);
     invoke("add_to_collection", { id: collection.id, itemKind: item_kind, itemId: item_id })
       .then(() => {
-        setPicker(null);
+        setPickerOpen(false);
         loadItems();
       })
       .catch((e) => setError(String(e)))
@@ -634,29 +634,20 @@ function CollectionDetail({
       {(editable || isMine) && (
         <div className="flex shrink-0 items-center gap-2">
           {editable && (
-            <>
-              <button
-                type="button"
-                onClick={() => setPicker(picker === "work" ? null : "work")}
-                className={BTN_CLASS}
-              >
-                添加现有作品
-              </button>
-              <button
-                type="button"
-                onClick={() => setPicker(picker === "user_doc" ? null : "user_doc")}
-                className={BTN_CLASS}
-              >
-                添加自存文字
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setPickerOpen((v) => !v)}
+              className={BTN_CLASS}
+            >
+              添加现有作品
+            </button>
           )}
           {isMine && (
             <button
               type="button"
               onClick={() => {
                 setPasting((v) => !v);
-                setPicker(null);
+                setPickerOpen(false);
               }}
               className={BTN_CLASS}
             >
@@ -666,11 +657,8 @@ function CollectionDetail({
         </div>
       )}
 
-      {picker === "work" && (
-        <WorkPicker onPick={(item) => addItem("work", item.item_id)} onClose={() => setPicker(null)} />
-      )}
-      {picker === "user_doc" && (
-        <DocPicker onPick={(doc) => addItem("user_doc", doc.id)} onClose={() => setPicker(null)} />
+      {pickerOpen && (
+        <WorkPicker onPick={(kind, id) => addItem(kind, id)} onClose={() => setPickerOpen(false)} />
       )}
       {pasting && (
         <PasteForm
@@ -749,33 +737,41 @@ function CollectionDetail({
   );
 }
 
-/** 添加现有作品选择器：三分体裁系统合集合并为全量作品池，本地过滤（无新增 IPC） */
+/**
+ * 添加现有条目选择器：三分体裁系统合集 + 「我的」自存文字合并为一个池子，本地过滤（无新增 IPC）
+ */
 function WorkPicker({
   onPick,
   onClose,
 }: {
-  onPick: (item: CollectionItemDto) => void;
+  onPick: (kind: "work" | "user_doc", id: string) => void;
   onClose: () => void;
 }) {
-  const [works, setWorks] = useState<CollectionItemDto[] | null>(null);
+  const [rows, setRows] = useState<PickRow[] | null>(null);
   const [filter, setFilter] = useState("");
 
   useEffect(() => {
-    Promise.all(
-      ["sys_poem", "sys_prose", "sys_story"].map((id) =>
-        invoke<CollectionItemDto[]>("list_collection_items", { id }),
-      ),
-    )
-      .then((groups) => setWorks(groups.flat()))
-      .catch((e) => {
-        console.error("list_collection_items failed:", e);
-        setWorks([]);
-      });
+    const load = async () => {
+      const [poems, proses, stories, docs] = await Promise.all([
+        invoke<CollectionItemDto[]>("list_collection_items", { id: "sys_poem" }),
+        invoke<CollectionItemDto[]>("list_collection_items", { id: "sys_prose" }),
+        invoke<CollectionItemDto[]>("list_collection_items", { id: "sys_story" }),
+        invoke<UserDocSummaryDto[]>("list_user_docs"),
+      ]);
+      setRows([
+        ...[poems, proses, stories].flat().map(workPickRow),
+        ...docs.map(docPickRow),
+      ]);
+    };
+    load().catch((e) => {
+      console.error("load picker rows failed:", e);
+      setRows([]);
+    });
   }, []);
 
   const keyword = filter.trim();
-  const list = (works ?? []).filter(
-    (w) => !keyword || w.title.includes(keyword) || w.author.includes(keyword),
+  const list = (rows ?? []).filter(
+    (r) => !keyword || r.title.includes(keyword) || r.author.includes(keyword),
   );
 
   return (
@@ -793,24 +789,24 @@ function WorkPicker({
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {works === null ? (
+        {rows === null ? (
           <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
         ) : list.length === 0 ? (
-          <p className="py-3 text-center text-xs text-ink-muted">无匹配作品</p>
+          <p className="py-3 text-center text-xs text-ink-muted">无匹配条目</p>
         ) : (
-          list.map((w) => (
+          list.map((r) => (
             <button
-              key={w.item_id}
+              key={`${r.kind}:${r.id}`}
               type="button"
-              onClick={() => onPick(w)}
+              onClick={() => onPick(r.kind, r.id)}
               className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-background"
             >
               <span className="min-w-0 truncate text-sm text-ink" style={FONT_READING}>
-                {w.title}
-                <span className="text-ink-soft"> · {w.author}</span>
+                {r.title}
+                <span className="text-ink-soft"> · {r.author}</span>
               </span>
               <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
-                {CATEGORY_LABEL[w.category] ?? w.category}
+                {r.meta}
               </span>
             </button>
           ))
@@ -820,61 +816,33 @@ function WorkPicker({
   );
 }
 
-/** 添加自存文字选择器 */
-function DocPicker({
-  onPick,
-  onClose,
-}: {
-  onPick: (doc: UserDocSummaryDto) => void;
-  onClose: () => void;
-}) {
-  const [docs, setDocs] = useState<UserDocSummaryDto[] | null>(null);
+/** 选择器统一行（策展作品 + 自存文字同池） */
+interface PickRow {
+  kind: "work" | "user_doc";
+  id: string;
+  title: string;
+  author: string;
+  meta: string;
+}
 
-  useEffect(() => {
-    invoke<UserDocSummaryDto[]>("list_user_docs")
-      .then(setDocs)
-      .catch((e) => {
-        console.error("list_user_docs failed:", e);
-        setDocs([]);
-      });
-  }, []);
+function workPickRow(item: CollectionItemDto): PickRow {
+  return {
+    kind: "work",
+    id: item.item_id,
+    title: item.title,
+    author: item.author,
+    meta: CATEGORY_LABEL[item.category] ?? item.category,
+  };
+}
 
-  return (
-    <div className="flex max-h-56 shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2">
-      <div className="flex items-center justify-between">
-        <span className="font-hand text-xs text-ink-soft">选择自存文字</span>
-        <button type="button" onClick={onClose} className={BTN_CLASS}>
-          收起
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {docs === null ? (
-          <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
-        ) : docs.length === 0 ? (
-          <p className="py-3 text-center text-xs text-ink-muted">
-            还没有自存文字，去「我的」粘贴一篇。
-          </p>
-        ) : (
-          docs.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => onPick(d)}
-              className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-background"
-            >
-              <span className="min-w-0 truncate text-sm text-ink" style={FONT_READING}>
-                {d.title}
-                <span className="text-ink-soft"> · {d.author}</span>
-              </span>
-              <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
-                {d.char_count} 字 · {d.layout_tier}
-              </span>
-            </button>
-          ))
-        )}
-      </div>
-    </div>
-  );
+function docPickRow(doc: UserDocSummaryDto): PickRow {
+  return {
+    kind: "user_doc",
+    id: doc.id,
+    title: doc.title,
+    author: doc.author,
+    meta: `自存 · ${doc.char_count} 字`,
+  };
 }
 
 /** 档位软提示口径：与 collections.rs layout_tier_of 同源（<60 S / 60–300 M / >300 L） */
