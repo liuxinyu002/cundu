@@ -486,6 +486,23 @@ function WorkBody({
         scrollRootRef.current.style.height = `${scrollH}px`;
         const vp = scrollRootRef.current.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
         if (vp) {
+          let raf = 0;
+          let persistTimer: ReturnType<typeof setTimeout> | null = null;
+          const persist = (top: number, completed: boolean) => {
+            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库（change add-collections）
+            if (isUserDocId(work.id)) return;
+            invoke("save_scroll_progress", {
+              workId: work.id,
+              scrollTopPx: top,
+              // readCompleted 仅在触底/无需滚动时传 true（Rust 侧 MAX 粘滞）；平时不回退完成态
+              readCompleted: completed || undefined,
+            }).catch((e) => console.error("save_scroll_progress failed:", e));
+          };
+          // 一屏放得下（无需滚动）= 打开即读完：M/L 档短篇（如 86 字的《江城子》）
+          // 永远不触发 scroll 事件、没有触底机会，否则历史永不显示「已读完」
+          if (bodyNat <= avail + 2) {
+            persist(0, true);
+          }
           // 恢复滚动进度（P4 持久化；先恢复再挂监听避免保存回写覆盖）。
           // 优先会话内存值；saved_content_hash 与当前不匹配 → 安全重置（DATA.md §3）
           const st = useLibrary.getState().states[work.id];
@@ -504,18 +521,6 @@ function WorkBody({
             const ok = !s2.savedHash || s2.savedHash === work._computed.content_hash;
             vp.scrollTop = ok ? s2.scrollTop : 0;
           });
-          let raf = 0;
-          let persistTimer: ReturnType<typeof setTimeout> | null = null;
-          const persist = (top: number, completed: boolean) => {
-            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库（change add-collections）
-            if (isUserDocId(work.id)) return;
-            invoke("save_scroll_progress", {
-              workId: work.id,
-              scrollTopPx: top,
-              // readCompleted 仅在触底时传 true（Rust 侧 MAX 粘滞）；平时不回退完成态
-              readCompleted: completed || undefined,
-            }).catch((e) => console.error("save_scroll_progress failed:", e));
-          };
           const onScroll = () => {
             cancelAnimationFrame(raf);
             raf = requestAnimationFrame(() => {

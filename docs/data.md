@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS collection_items (
 - **收藏为合集子集（轻量方案）**：收藏 = `user_work_state.is_favorite = 1` 的查询视图，不落 `collection_items` 行；S 键语义不变。
 - **删除语义**：删自建合集仅删合集与成员关系（作品/文字留存）；删自存文字在事务内级联清成员关系后删正文；`works` 只读。
 - **防御性硬上限**：正文 200,000 字，超出拒绝提交（不做业务性字数限制，不足 S/M/L 阈值时仅软提示）。
-- **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**：Tier S（<60 字，单屏读完）打开即写 `read_completed=1`（与触底判定共用 `MAX` 粘滞）；Tier M/L 仍以触底判定；自存文字无完成态字段，历史查询按 `layout_tier='S'` 派生。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at`。
+- **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**三条判据（共用 `MAX` 粘滞，不回退）：① Tier S（<60 字）打开即写 `read_completed=1`；② M/L 档正文高度未超出可视区（无需滚动，前端实测 `bodyNat ≤ avail`）时打开即写；③ 正文超出可视区时读到触底写入。自存文字无完成态字段，历史查询按 `layout_tier='S'` 派生。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at`。
 
 ---
 

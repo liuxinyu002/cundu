@@ -994,7 +994,7 @@ const historyRowItem = (h: HistoryItemDto): RowItem => ({
 
 function HistoryTab() {
   const [items, setItems] = useState<HistoryItemDto[] | null>(null);
-  useEffect(() => {
+  const load = useCallback(() => {
     invoke<HistoryItemDto[]>("list_history")
       .then((rows) => {
         debug(`[library] list_history rows=${rows.length}`);
@@ -1006,6 +1006,22 @@ function HistoryTab() {
         setItems([]);
       });
   }, []);
+
+  useEffect(load, [load]);
+
+  // 窗口从后台回前台时重拉：主窗读完后回到本窗（历史 Tab 未切走）也能看到刷新后的时间/完成态
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
   if (items === null) return <EmptyHint text="载入中…" />;
   if (items.length === 0) return <EmptyHint text="暂无阅读记录。" />;
   return (
