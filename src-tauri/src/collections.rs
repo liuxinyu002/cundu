@@ -56,6 +56,29 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("create collections: {e}"))?;
     conn.execute_batch(COLLECTION_ITEMS_DDL)
         .map_err(|e| format!("create collection_items: {e}"))?;
+    // 已在用的 user_docs 无 last_opened_at（CREATE IF NOT EXISTS 不补列）
+    ensure_column(conn, "user_docs", "last_opened_at", "TEXT")?;
+    Ok(())
+}
+
+/// 幂等补列：PRAGMA table_info 缺列时才 ALTER
+fn ensure_column(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<(), String> {
+    let exists = {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .map_err(|e| e.to_string())?;
+        let cols = stmt
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .filter_map(|r| r.ok())
+            .collect::<Vec<_>>();
+        cols.iter().any(|c| c == column)
+    };
+    if exists {
+        return Ok(());
+    }
+    conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"), [])
+        .map_err(|e| format!("add column {table}.{column}: {e}"))?;
     Ok(())
 }
 
@@ -117,6 +140,23 @@ pub struct UserDocSummaryDto {
     pub char_count: i64,
     pub layout_tier: String,
     pub created_at: String,
+}
+
+/// 阅读历史：策展作品与自存文字统一形状（按 last_opened_at 倒序）
+#[derive(Serialize)]
+pub struct HistoryItemDto {
+    /// "work" | "user_doc"
+    pub item_kind: String,
+    pub item_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub era_or_period: Option<String>,
+    pub category: String,
+    pub char_count: i64,
+    pub layout_tier: String,
+    pub read_completed: bool,
+    pub last_opened_at: String,
 }
 
 /* ---------------- 档位计算（与 ETL 阈值同源）与输入边界 ---------------- */
@@ -493,6 +533,70 @@ pub(crate) fn db_list_collection_items(
     }
 }
 
+/* ---------------- 阅读历史：打开即记录 + 两类条目合并 ---------------- */
+
+/// 打开即记录（每篇每次展开调用一次；重复打开刷新时间）。
+/// works 写 user_work_state，自存文字写 user_docs.last_opened_at。
+pub(crate) fn db_mark_item_opened(
+    conn: &Connection,
+    item_kind: &str,
+    item_id: &str,
+) -> Result<(), String> {
+    match item_kind {
+        "work" => crate::db::db_mark_work_opened(conn, item_id),
+        "user_doc" => {
+            let updated = conn
+                .execute(
+                    "UPDATE user_docs SET last_opened_at = datetime('now','localtime')
+                     WHERE id = ?1",
+                    params![item_id],
+                )
+                .map_err(|e| e.to_string())?;
+            if updated == 0 {
+                return Err("文字不存在或已删除".into());
+            }
+            Ok(())
+        }
+        _ => Err("未知条目类型".into()),
+    }
+}
+
+/// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序
+pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT 'work', w.id, w.title, w.subtitle, w.author, w.era_or_period, w.category,
+                    w.char_count, w.layout_tier, COALESCE(s.read_completed, 0), s.last_opened_at
+             FROM works w JOIN user_work_state s ON s.work_id = w.id
+             WHERE s.last_opened_at IS NOT NULL
+             UNION ALL
+             SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL, 'prose',
+                    d.char_count, d.layout_tier, 0, d.last_opened_at
+             FROM user_docs d
+             WHERE d.last_opened_at IS NOT NULL
+             ORDER BY 11 DESC, 2 ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(HistoryItemDto {
+                item_kind: r.get(0)?,
+                item_id: r.get(1)?,
+                title: r.get(2)?,
+                subtitle: r.get(3)?,
+                author: r.get(4)?,
+                era_or_period: r.get(5)?,
+                category: r.get(6)?,
+                char_count: r.get(7)?,
+                layout_tier: r.get(8)?,
+                read_completed: r.get::<_, i64>(9)? != 0,
+                last_opened_at: r.get(10)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 /* ---------------- 自存文字 ---------------- */
 
 pub(crate) fn db_create_user_doc(
@@ -673,6 +777,22 @@ pub fn create_user_doc(
 }
 
 #[tauri::command]
+pub fn mark_item_opened(
+    lib: State<Library>,
+    item_kind: String,
+    item_id: String,
+) -> Result<(), String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_mark_item_opened(&conn, &item_kind, &item_id)
+}
+
+#[tauri::command]
+pub fn list_history(lib: State<Library>) -> Result<Vec<HistoryItemDto>, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_list_history(&conn)
+}
+
+#[tauri::command]
 pub fn delete_user_doc(lib: State<Library>, id: String) -> Result<(), String> {
     let conn = lib.conn.lock().map_err(|_| "db lock")?;
     db_delete_user_doc(&conn, &id)
@@ -702,18 +822,22 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE works (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT,
-                author TEXT NOT NULL, category TEXT NOT NULL,
+                author TEXT NOT NULL, era_or_period TEXT, category TEXT NOT NULL,
                 char_count INTEGER NOT NULL, layout_tier TEXT NOT NULL
              );
              CREATE TABLE user_work_state (
                 work_id TEXT PRIMARY KEY, is_favorite INTEGER NOT NULL DEFAULT 0,
-                favorited_at DATETIME
+                favorited_at DATETIME,
+                scroll_top_px REAL NOT NULL DEFAULT 0,
+                read_completed INTEGER NOT NULL DEFAULT 0,
+                last_opened_at DATETIME,
+                saved_content_hash TEXT
              );
-             INSERT INTO works (id, title, subtitle, author, category, char_count, layout_tier) VALUES
-                ('p1', '静夜思', NULL, '李白', 'poem', 20, 'S'),
-                ('p2', '春晓', NULL, '孟浩然', 'poem', 20, 'S'),
-                ('s1', '记承天寺夜游', '苏轼小品', '苏轼', 'prose', 85, 'M'),
-                ('g1', '狐友', NULL, '纪昀', 'story', 405, 'L');
+             INSERT INTO works (id, title, subtitle, author, era_or_period, category, char_count, layout_tier) VALUES
+                ('p1', '静夜思', NULL, '李白', '唐', 'poem', 20, 'S'),
+                ('p2', '春晓', NULL, '孟浩然', '唐', 'poem', 20, 'S'),
+                ('s1', '记承天寺夜游', '苏轼小品', '苏轼', '宋', 'prose', 85, 'M'),
+                ('g1', '狐友', NULL, '纪昀', '清', 'story', 405, 'L');
              INSERT INTO user_work_state (work_id, is_favorite, favorited_at) VALUES
                 ('p1', 1, '2026-11-15 08:00:00');",
         )
@@ -887,7 +1011,71 @@ mod tests {
         assert_eq!(db_list_collection_items(&conn, SYS_POEM).unwrap().len(), 2);
     }
 
-    /* ---------------- 自存文字 ---------------- */
+    /* ---------------- 阅读历史：打开即记录 + 两类条目合并 ---------------- */
+
+/// 打开即记录（每篇每次展开调用一次；重复打开刷新时间）。
+/// works 写 user_work_state，自存文字写 user_docs.last_opened_at。
+pub(crate) fn db_mark_item_opened(
+    conn: &Connection,
+    item_kind: &str,
+    item_id: &str,
+) -> Result<(), String> {
+    match item_kind {
+        "work" => crate::db::db_mark_work_opened(conn, item_id),
+        "user_doc" => {
+            let updated = conn
+                .execute(
+                    "UPDATE user_docs SET last_opened_at = datetime('now','localtime')
+                     WHERE id = ?1",
+                    params![item_id],
+                )
+                .map_err(|e| e.to_string())?;
+            if updated == 0 {
+                return Err("文字不存在或已删除".into());
+            }
+            Ok(())
+        }
+        _ => Err("未知条目类型".into()),
+    }
+}
+
+/// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序
+pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT 'work', w.id, w.title, w.subtitle, w.author, w.era_or_period, w.category,
+                    w.char_count, w.layout_tier, COALESCE(s.read_completed, 0), s.last_opened_at
+             FROM works w JOIN user_work_state s ON s.work_id = w.id
+             WHERE s.last_opened_at IS NOT NULL
+             UNION ALL
+             SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL, 'prose',
+                    d.char_count, d.layout_tier, 0, d.last_opened_at
+             FROM user_docs d
+             WHERE d.last_opened_at IS NOT NULL
+             ORDER BY 11 DESC, 2 ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(HistoryItemDto {
+                item_kind: r.get(0)?,
+                item_id: r.get(1)?,
+                title: r.get(2)?,
+                subtitle: r.get(3)?,
+                author: r.get(4)?,
+                era_or_period: r.get(5)?,
+                category: r.get(6)?,
+                char_count: r.get(7)?,
+                layout_tier: r.get(8)?,
+                read_completed: r.get::<_, i64>(9)? != 0,
+                last_opened_at: r.get(10)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/* ---------------- 自存文字 ---------------- */
 
     #[test]
     fn create_user_doc_persists_tier_and_paragraphs() {
@@ -953,5 +1141,130 @@ mod tests {
         assert!(db_list_collection_items(&conn, SYS_MINE).unwrap().is_empty());
         // 幂等
         db_delete_user_doc(&conn, &doc.id).unwrap();
+    }
+
+    /* ---------------- 阅读历史：打开即记录 ---------------- */
+
+    /// 断言的「其它列」：收藏/完成态/滚动位置/底本哈希不被 mark_opened 触碰
+    fn state_snapshot(conn: &Connection, id: &str) -> (i64, f64, i64, Option<String>) {
+        conn.query_row(
+            "SELECT is_favorite, scroll_top_px, read_completed, saved_content_hash
+             FROM user_work_state WHERE work_id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn mark_opened_records_and_refreshes_time() {
+        let conn = test_conn();
+        // 打开前不在历史里
+        assert!(db_list_history(&conn).unwrap().is_empty());
+
+        conn.execute(
+            "UPDATE user_work_state SET scroll_top_px = 42.0, read_completed = 1,
+                    saved_content_hash = 'h1' WHERE work_id = 'p1'",
+            [],
+        )
+        .unwrap();
+        let before = state_snapshot(&conn, "p1");
+
+        db_mark_item_opened(&conn, "work", "p1").unwrap();
+        let hist = db_list_history(&conn).unwrap();
+        assert_eq!(hist.len(), 1, "Tier S 短诗也要进历史");
+        assert_eq!(hist[0].item_kind, "work");
+        assert_eq!(hist[0].item_id, "p1");
+        assert!(hist[0].read_completed);
+
+        // 重复打开 → 刷新时间
+        conn.execute(
+            "UPDATE user_work_state SET last_opened_at = '2020-01-01 00:00:00' WHERE work_id = 'p1'",
+            [],
+        )
+        .unwrap();
+        db_mark_item_opened(&conn, "work", "p1").unwrap();
+        let hist = db_list_history(&conn).unwrap();
+        assert!(
+            hist[0].last_opened_at.as_str() > "2020-01-01 00:00:00",
+            "重复阅读应刷新 last_opened_at"
+        );
+        // 只动时间，不碰滚动/完成态/收藏/底本哈希
+        assert_eq!(state_snapshot(&conn, "p1"), before);
+    }
+
+    #[test]
+    fn history_merges_works_and_user_docs_by_time() {
+        let conn = test_conn();
+        let doc = db_create_user_doc(&conn, "自存", "佚名", "正文\n\n第二段").unwrap();
+        db_mark_item_opened(&conn, "work", "s1").unwrap();
+        db_mark_item_opened(&conn, "user_doc", &doc.id).unwrap();
+
+        // 手工拉开时间：自存文字更晚打开
+        conn.execute(
+            "UPDATE user_work_state SET last_opened_at = '2026-11-30 09:00:00' WHERE work_id = 's1'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE user_docs SET last_opened_at = '2026-11-30 21:00:00' WHERE id = ?1",
+            params![doc.id],
+        )
+        .unwrap();
+
+        let hist = db_list_history(&conn).unwrap();
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0].item_kind, "user_doc");
+        assert_eq!(hist[0].item_id, doc.id);
+        assert_eq!(hist[0].category, "prose", "自存文字按 prose 左对齐渲染");
+        assert!(!hist[0].read_completed);
+        assert_eq!(hist[1].item_kind, "work");
+        assert_eq!(hist[1].item_id, "s1");
+        assert_eq!(hist[1].era_or_period.as_deref(), Some("宋"));
+        // 未打开过的作品不进历史
+        assert!(hist.iter().all(|h| h.item_id != "p2" && h.item_id != "p1"));
+    }
+
+    #[test]
+    fn deleted_user_doc_leaves_history() {
+        let conn = test_conn();
+        let doc = db_create_user_doc(&conn, "自存", "佚名", "正文").unwrap();
+        db_mark_item_opened(&conn, "user_doc", &doc.id).unwrap();
+        assert_eq!(db_list_history(&conn).unwrap().len(), 1);
+        db_delete_user_doc(&conn, &doc.id).unwrap();
+        assert!(db_list_history(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn mark_opened_unknown_target_rejected() {
+        let conn = test_conn();
+        assert!(db_mark_item_opened(&conn, "work", "nope").is_err());
+        assert!(db_mark_item_opened(&conn, "user_doc", "nope").is_err());
+        assert!(db_mark_item_opened(&conn, "whatever", "p1").is_err());
+    }
+
+    #[test]
+    fn ensure_schema_adds_missing_last_opened_column() {
+        // 模拟已在用的旧库：user_docs 无 last_opened_at
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE user_docs (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
+                paragraphs_json TEXT NOT NULL, char_count INTEGER NOT NULL,
+                layout_tier TEXT NOT NULL, target_width_px INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+             );",
+        )
+        .unwrap();
+        ensure_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO user_docs (id, title, author, paragraphs_json, char_count,
+                 layout_tier, target_width_px, created_at, last_opened_at)
+             VALUES ('ud_x', '题', '佚名', '[\"正文\"]', 2, 'S', 310, '2026-11-30 00:00:00', NULL)",
+            [],
+        )
+        .unwrap();
+        // 幂等：重复执行不报错也不重复加列
+        ensure_schema(&conn).unwrap();
     }
 }

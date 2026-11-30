@@ -11,7 +11,7 @@ import {
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
-import type { UserDocDto, Work } from "./types/work";
+import { isUserDocId, type UserDocDto, type Work } from "./types/work";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -22,9 +22,6 @@ import { ReadingCard } from "./components/ReadingCard";
  */
 const PARALLEL_SPEED_PX_MS = 0.55;
 const FLICK_SPEED_PX_MS = 1.2;
-
-/** 自存文字 id 前缀（collections.rs gen_id）——无 user_work_state，不进收藏/进度库 */
-const isUserDocId = (id: string) => id.startsWith("ud_");
 
 /**
  * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6）：

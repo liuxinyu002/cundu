@@ -65,6 +65,24 @@ export interface CollectionItemDto {
   layout_tier: LayoutTier;
 }
 
+/** list_history：策展作品 + 自存文字，按 last_opened_at 倒序 */
+export interface HistoryItemDto {
+  item_kind: "work" | "user_doc";
+  item_id: string;
+  title: string;
+  subtitle: string | null;
+  author: string;
+  era_or_period: string | null;
+  category: string;
+  char_count: number;
+  layout_tier: LayoutTier;
+  read_completed: boolean;
+  last_opened_at: string;
+}
+
+/** 自存文字 id 前缀（collections.rs gen_id）：无 user_work_state，不进收藏/滚动进度库 */
+export const isUserDocId = (id: string) => id.startsWith("ud_");
+
 export interface Work {
   id: string;
   title: string;

@@ -617,11 +617,28 @@ pub fn save_scroll_progress(
     db_save_scroll_progress(&conn, &work_id, scroll_top_px, read_completed)
 }
 
+/// 打开即记录（change add-collections 历史修复）：只刷新 last_opened_at，
+/// 不触碰滚动位置/收藏/完成态；无状态行则插入（其余列取默认值）。
+pub(crate) fn db_mark_work_opened(conn: &Connection, work_id: &str) -> Result<(), String> {
+    require_work(conn, work_id)?;
+    conn.execute(
+        "INSERT INTO user_work_state (work_id, last_opened_at)
+         VALUES (?1, datetime('now','localtime'))
+         ON CONFLICT(work_id) DO UPDATE SET last_opened_at = excluded.last_opened_at",
+        params![work_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /* ---------------- Phase 6：藏书册列表与本地检索 ----------------
  *
- * list_favorites / list_history / search_works 共用 LibraryItemDto：
- * 作品摘要 + user_work_state 左联（无状态行 = 从未读过，字段归零）。
- * 检索为 120 行级 LIKE（标题/词题/作者/朝代），毫秒响应不引入 FTS。
+ * list_favorites / search_works 共用 LibraryItemDto：作品摘要 + user_work_state 左联
+ *（无状态行 = 从未读过，字段归零）。检索为 120 行级 LIKE（标题/词题/作者/朝代），
+ * 毫秒响应不引入 FTS。
+ *
+ * list_history 自 change add-collections 起迁至 collections.rs（需 union 自存文字），
+ * 本模块负责 user_work_state 的写入口：db_mark_work_opened（打开即记录）。
  */
 
 #[derive(Serialize)]
@@ -682,25 +699,6 @@ pub(crate) fn db_list_favorites(conn: &Connection) -> Result<Vec<LibraryItemDto>
 pub fn list_favorites(lib: State<Library>) -> Result<Vec<LibraryItemDto>, String> {
     let conn = lib.conn.lock().map_err(|_| "db lock")?;
     db_list_favorites(&conn)
-}
-
-pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<LibraryItemDto>, String> {
-    let mut stmt = conn
-        .prepare(&format!(
-            "{LIBRARY_ITEM_SELECT} WHERE s.last_opened_at IS NOT NULL
-             ORDER BY s.last_opened_at DESC"
-        ))
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], row_to_library_item)
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn list_history(lib: State<Library>) -> Result<Vec<LibraryItemDto>, String> {
-    let conn = lib.conn.lock().map_err(|_| "db lock")?;
-    db_list_history(&conn)
 }
 
 /// 本地检索（FR-07）：标题/词题/作者/朝代四列 LIKE；空查询返回空集
@@ -1068,17 +1066,6 @@ mod tests {
         assert_eq!(favs.len(), 1);
         assert_eq!(favs[0].id, "p1");
         assert!(favs[0].is_favorite && favs[0].favorited_at.is_some());
-    }
-
-    #[test]
-    fn history_sorted_by_last_opened() {
-        let conn = library_conn();
-        let hist = db_list_history(&conn).unwrap();
-        // 只含打开过的作品，p1 晚于 g1 倒序在前
-        let ids: Vec<&str> = hist.iter().map(|w| w.id.as_str()).collect();
-        assert_eq!(ids, vec!["p1", "g1"]);
-        assert_eq!(hist[1].scroll_top_px, 120.5);
-        assert!(hist[1].favorited_at.is_none());
     }
 
     #[test]

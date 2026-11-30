@@ -40,6 +40,7 @@ import { useLibrary } from "../stores/useLibrary";
 import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
 import { useSettings, type FontScale } from "../stores/useSettings";
 import type { LayoutTier, Work } from "../types/work";
+import { isUserDocId } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 import { GestureHint } from "./GestureHint";
 
@@ -444,6 +445,17 @@ function WorkBody({
     useLibrary.getState().fetchState(work.id);
   }, [work.id]);
 
+  // 阅读历史（change add-collections）：该篇进入展开/钉住态即记录一次，重复展开刷新时间。
+  // 不能只靠 save_scroll_progress——Tier S 短诗无滚动容器，永远不触发滚动事件。
+  const phase = useReaderMachine((s) => s.phase);
+  useEffect(() => {
+    if (phase !== "EXPANDED" && phase !== "PINNED") return;
+    invoke("mark_item_opened", {
+      itemKind: isUserDocId(work.id) ? "user_doc" : "work",
+      itemId: work.id,
+    }).catch((e) => console.error("mark_item_opened failed:", e));
+  }, [phase, work.id]);
+
   // 收藏印章闪现（FR-06 / DESIGN §6.2：仅按 S 收藏那一刻闪现，零 Chrome 不常驻）
   const fav = useLibrary((s) => s.states[work.id]?.isFavorite ?? false);
   const [sealKey, setSealKey] = useState(0);
@@ -495,8 +507,8 @@ function WorkBody({
           let raf = 0;
           let persistTimer: ReturnType<typeof setTimeout> | null = null;
           const persist = (top: number, completed: boolean) => {
-            // 自存文字（ud_ 前缀）无 user_work_state 行，不落进度库（change add-collections）
-            if (work.id.startsWith("ud_")) return;
+            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库（change add-collections）
+            if (isUserDocId(work.id)) return;
             invoke("save_scroll_progress", {
               workId: work.id,
               scrollTopPx: top,

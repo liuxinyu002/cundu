@@ -24,7 +24,12 @@ import { Command, CommandInput } from "@/components/ui/command";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { useSettings, type FocusDepth, type FontScale } from "@/stores/useSettings";
-import type { CollectionDto, CollectionItemDto, UserDocSummaryDto } from "@/types/work";
+import type {
+  CollectionDto,
+  CollectionItemDto,
+  HistoryItemDto,
+  UserDocSummaryDto,
+} from "@/types/work";
 
 type TabKey = "collections" | "history" | "shortcuts" | "settings";
 
@@ -972,12 +977,25 @@ function PasteForm({ onCreated, onClose }: { onCreated: () => void; onClose: () 
   );
 }
 
-/* ---------------- 历史 Tab：按 last_opened_at 倒序 ---------------- */
+/* ---------------- 历史 Tab：按 last_opened_at 倒序（策展作品 + 自存文字） ---------------- */
+
+const historyRowItem = (h: HistoryItemDto): RowItem => ({
+  key: `${h.item_kind}|${h.item_id}`,
+  id: h.item_id,
+  kind: h.item_kind,
+  title: h.title,
+  subtitle: h.subtitle,
+  author: h.author,
+  era_or_period: h.era_or_period,
+  category: h.category,
+  char_count: h.char_count,
+  read_completed: h.read_completed,
+});
 
 function HistoryTab() {
-  const [items, setItems] = useState<LibraryItemDto[] | null>(null);
+  const [items, setItems] = useState<HistoryItemDto[] | null>(null);
   useEffect(() => {
-    invoke<LibraryItemDto[]>("list_history")
+    invoke<HistoryItemDto[]>("list_history")
       .then((rows) => {
         debug(`[library] list_history rows=${rows.length}`);
         setItems(rows);
@@ -993,10 +1011,15 @@ function HistoryTab() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pr-1">
       <div className="flex flex-col gap-1">
-        {items.map((w, i) => (
-          <Fragment key={w.id}>
-            <ItemRow item={workRowItem(w)} note={w.last_opened_at?.slice(5, 16) ?? ""} />
-            {i < items.length - 1 && <RowDivider seedKey={w.id} />}
+        {items.map((h, i) => (
+          <Fragment key={`${h.item_kind}|${h.item_id}`}>
+            <ItemRow
+              item={historyRowItem(h)}
+              note={h.last_opened_at?.slice(5, 16) ?? ""}
+            />
+            {i < items.length - 1 && (
+              <RowDivider seedKey={`${h.item_kind}|${h.item_id}`} />
+            )}
           </Fragment>
         ))}
       </div>
