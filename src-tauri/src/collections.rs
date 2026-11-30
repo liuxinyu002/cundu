@@ -561,7 +561,9 @@ pub(crate) fn db_mark_item_opened(
     }
 }
 
-/// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序
+/// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序。
+/// 自存文字无 user_work_state / 无完成态字段：Tier S（单屏读完）在历史里直接
+/// 派生为「已读完」，其余档位不计完成态。
 pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
     let mut stmt = conn
         .prepare(
@@ -571,7 +573,8 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
              WHERE s.last_opened_at IS NOT NULL
              UNION ALL
              SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL, 'prose',
-                    d.char_count, d.layout_tier, 0, d.last_opened_at
+                    d.char_count, d.layout_tier,
+                    CASE WHEN d.layout_tier = 'S' THEN 1 ELSE 0 END, d.last_opened_at
              FROM user_docs d
              WHERE d.last_opened_at IS NOT NULL
              ORDER BY 11 DESC, 2 ASC",
@@ -1011,71 +1014,6 @@ mod tests {
         assert_eq!(db_list_collection_items(&conn, SYS_POEM).unwrap().len(), 2);
     }
 
-    /* ---------------- 阅读历史：打开即记录 + 两类条目合并 ---------------- */
-
-/// 打开即记录（每篇每次展开调用一次；重复打开刷新时间）。
-/// works 写 user_work_state，自存文字写 user_docs.last_opened_at。
-pub(crate) fn db_mark_item_opened(
-    conn: &Connection,
-    item_kind: &str,
-    item_id: &str,
-) -> Result<(), String> {
-    match item_kind {
-        "work" => crate::db::db_mark_work_opened(conn, item_id),
-        "user_doc" => {
-            let updated = conn
-                .execute(
-                    "UPDATE user_docs SET last_opened_at = datetime('now','localtime')
-                     WHERE id = ?1",
-                    params![item_id],
-                )
-                .map_err(|e| e.to_string())?;
-            if updated == 0 {
-                return Err("文字不存在或已删除".into());
-            }
-            Ok(())
-        }
-        _ => Err("未知条目类型".into()),
-    }
-}
-
-/// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序
-pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT 'work', w.id, w.title, w.subtitle, w.author, w.era_or_period, w.category,
-                    w.char_count, w.layout_tier, COALESCE(s.read_completed, 0), s.last_opened_at
-             FROM works w JOIN user_work_state s ON s.work_id = w.id
-             WHERE s.last_opened_at IS NOT NULL
-             UNION ALL
-             SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL, 'prose',
-                    d.char_count, d.layout_tier, 0, d.last_opened_at
-             FROM user_docs d
-             WHERE d.last_opened_at IS NOT NULL
-             ORDER BY 11 DESC, 2 ASC",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(HistoryItemDto {
-                item_kind: r.get(0)?,
-                item_id: r.get(1)?,
-                title: r.get(2)?,
-                subtitle: r.get(3)?,
-                author: r.get(4)?,
-                era_or_period: r.get(5)?,
-                category: r.get(6)?,
-                char_count: r.get(7)?,
-                layout_tier: r.get(8)?,
-                read_completed: r.get::<_, i64>(9)? != 0,
-                last_opened_at: r.get(10)?,
-            })
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
-}
-
-/* ---------------- 自存文字 ---------------- */
 
     #[test]
     fn create_user_doc_persists_tier_and_paragraphs() {
@@ -1145,7 +1083,7 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
 
     /* ---------------- 阅读历史：打开即记录 ---------------- */
 
-    /// 断言的「其它列」：收藏/完成态/滚动位置/底本哈希不被 mark_opened 触碰
+    /// 「时间」以外的状态列：收藏/滚动位置/完成态/底本哈希
     fn state_snapshot(conn: &Connection, id: &str) -> (i64, f64, i64, Option<String>) {
         conn.query_row(
             "SELECT is_favorite, scroll_top_px, read_completed, saved_content_hash
@@ -1161,13 +1099,7 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
         let conn = test_conn();
         // 打开前不在历史里
         assert!(db_list_history(&conn).unwrap().is_empty());
-
-        conn.execute(
-            "UPDATE user_work_state SET scroll_top_px = 42.0, read_completed = 1,
-                    saved_content_hash = 'h1' WHERE work_id = 'p1'",
-            [],
-        )
-        .unwrap();
+        // p1 为 Tier S：滚动/哈希保持默认值，用于证明 mark_opened 不碰它们
         let before = state_snapshot(&conn, "p1");
 
         db_mark_item_opened(&conn, "work", "p1").unwrap();
@@ -1175,9 +1107,9 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
         assert_eq!(hist.len(), 1, "Tier S 短诗也要进历史");
         assert_eq!(hist[0].item_kind, "work");
         assert_eq!(hist[0].item_id, "p1");
-        assert!(hist[0].read_completed);
+        assert!(hist[0].read_completed, "Tier S 打开即读完");
 
-        // 重复打开 → 刷新时间
+        // 重复打开 → 刷新时间；滚动/收藏/底本哈希不被触碰，完成态粘滞
         conn.execute(
             "UPDATE user_work_state SET last_opened_at = '2020-01-01 00:00:00' WHERE work_id = 'p1'",
             [],
@@ -1189,8 +1121,28 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
             hist[0].last_opened_at.as_str() > "2020-01-01 00:00:00",
             "重复阅读应刷新 last_opened_at"
         );
-        // 只动时间，不碰滚动/完成态/收藏/底本哈希
-        assert_eq!(state_snapshot(&conn, "p1"), before);
+        let (fav, scroll, completed, hash) = state_snapshot(&conn, "p1");
+        assert_eq!((fav, scroll, hash), (before.0, before.1, before.3));
+        assert_eq!(completed, 1, "Tier S 完成态只升不降");
+    }
+
+    #[test]
+    fn open_marks_completed_only_for_tier_s() {
+        let conn = test_conn();
+        // M / L 档仍需读到触底（db_save_scroll_progress），打开不算读完
+        db_mark_item_opened(&conn, "work", "s1").unwrap();
+        db_mark_item_opened(&conn, "work", "g1").unwrap();
+        assert_eq!(state_snapshot(&conn, "s1").2, 0, "Tier M 打开不算读完");
+        assert_eq!(state_snapshot(&conn, "g1").2, 0, "Tier L 打开不算读完");
+
+        // 已读完后打开不撤销（MAX 粘滞）
+        conn.execute(
+            "UPDATE user_work_state SET read_completed = 1 WHERE work_id = 's1'",
+            [],
+        )
+        .unwrap();
+        db_mark_item_opened(&conn, "work", "s1").unwrap();
+        assert_eq!(state_snapshot(&conn, "s1").2, 1);
     }
 
     #[test]
@@ -1217,7 +1169,7 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
         assert_eq!(hist[0].item_kind, "user_doc");
         assert_eq!(hist[0].item_id, doc.id);
         assert_eq!(hist[0].category, "prose", "自存文字按 prose 左对齐渲染");
-        assert!(!hist[0].read_completed);
+        assert!(hist[0].read_completed, "Tier S 自存文字打开即读完");
         assert_eq!(hist[1].item_kind, "work");
         assert_eq!(hist[1].item_id, "s1");
         assert_eq!(hist[1].era_or_period.as_deref(), Some("宋"));

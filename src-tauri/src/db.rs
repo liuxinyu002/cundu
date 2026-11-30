@@ -617,15 +617,25 @@ pub fn save_scroll_progress(
     db_save_scroll_progress(&conn, &work_id, scroll_top_px, read_completed)
 }
 
-/// 打开即记录（change add-collections 历史修复）：只刷新 last_opened_at，
-/// 不触碰滚动位置/收藏/完成态；无状态行则插入（其余列取默认值）。
+/// 打开即记录（change add-collections 历史修复）：刷新 last_opened_at；
+/// **Tier S（<60 字，单屏读完）打开即视为已读完**——与滚动进度共用 MAX 粘滞，
+/// 其余档位仍由触底判定（db_save_scroll_progress）决定。
 pub(crate) fn db_mark_work_opened(conn: &Connection, work_id: &str) -> Result<(), String> {
     require_work(conn, work_id)?;
+    let tier: String = conn
+        .query_row(
+            "SELECT layout_tier FROM works WHERE id = ?1",
+            params![work_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO user_work_state (work_id, last_opened_at)
-         VALUES (?1, datetime('now','localtime'))
-         ON CONFLICT(work_id) DO UPDATE SET last_opened_at = excluded.last_opened_at",
-        params![work_id],
+        "INSERT INTO user_work_state (work_id, last_opened_at, read_completed)
+         VALUES (?1, datetime('now','localtime'), ?2)
+         ON CONFLICT(work_id) DO UPDATE SET
+            last_opened_at = excluded.last_opened_at,
+            read_completed = MAX(user_work_state.read_completed, excluded.read_completed)",
+        params![work_id, (tier == "S") as i64],
     )
     .map_err(|e| e.to_string())?;
     Ok(())

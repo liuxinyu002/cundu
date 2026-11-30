@@ -466,7 +466,7 @@
 - 用户自建合集：新建 / 改名 / 删除 / 加条目 / 移条目
 - 自存文字（`user_docs`）：粘贴或输入纯文本，`title`/`author` 必填，按空行拆段，档位自动识别 + 软提示，无注疏/无底本信息
 - 三张用户侧表：`user_docs` / `collections` / `collection_items`（`init()` 幂等建表，永不进随包库与推荐流）
-- **历史记录补强（2026-11-30 追加）**：记录时机由「滚动过」改为「打开过」（Tier S 短诗与未滚动作品原永不入历史），历史页合并策展作品与自存文字，重复打开刷新时间
+- **历史记录补强（2026-11-30 追加）**：记录时机由「滚动过」改为「打开过」（Tier S 短诗与未滚动作品原永不入历史），历史页合并策展作品与自存文字，重复打开刷新时间；**Tier S（<60 字，单屏读完）打开即置「已读完」**，M/L 仍按触底判定（`MAX` 粘滞不回退）
 
 ### IPC
 - `list_collections` / `create_collection(name)` / `rename_collection(id,name)` / `delete_collection(id)` / `list_collection_items(id)`
@@ -499,18 +499,19 @@
 - [x] `src/types/work.ts` 新增 `UserDocDto` / `UserDocSummaryDto` / `CollectionDto` / `CollectionItemDto`
 - [x] 自存文字不落 `user_work_state`：`S` 键与 `save_scroll_progress` 对 `ud_` 前缀跳过（收藏＝策展 works 子集）
 - [x] 历史记录补强：`user_docs` 补 `last_opened_at`（幂等 `ALTER`）；`mark_item_opened` 在「该篇进入 EXPANDED/PINNED」时调用一次（不再依赖滚动事件）；`list_history` 合并两类条目，历史页复用 `ItemRow`（自存文字标「自存」）
+- [x] 「已读完」判定：Tier S 打开即读完（`read_completed=MAX(现值,1)`），自存文字按 `layout_tier='S'` 在历史里派生；M/L 仍触底判定
 
 #### 测试与回归
-- [x] `cargo test` 29/29（新增：档位边界 / id 唯一 / 拆段 / 合集 CRUD / 删除保留条目 / 多态条目 / 系统合集解析 / 级联删除 / 输入边界 / 打开即记录与刷新 / 两类历史混排 / 删文字后历史移除 / 旧库补列）
+- [x] `cargo test` 30/30（新增：档位边界 / id 唯一 / 拆段 / 合集 CRUD / 删除保留条目 / 多态条目 / 系统合集解析 / 级联删除 / 输入边界 / 打开即记录与刷新 / 两类历史混排 / 删文字后历史移除 / 旧库补列 / S 档打开即读完 / M-L 不置完成态）
 - [x] `pnpm test` 47/47 + `tsc --noEmit` 全绿 + `vite build` / `cargo build` 通过
 - [x] 升级路径实测：既有安装 db（仅 3 表）启动后补建 3 张用户表，`works`/`user_work_state` 不丢
 - [ ] 人工验证（操作者）：新建合集 → 加作品 → 粘贴自存文字 → 从合集点击两类条目均主窗展开 → 删自存文字/删合集后条目留存；`daily_queue` 不含自存文字；历史页记录短诗与自存文字且重复打开刷新时间
 
 ### Definition of Done
-- [x] 代码就绪：`cargo test` 29/29 / `pnpm test` 47/47 / `tsc` 全绿 / `vite build` 通过
+- [x] 代码就绪：`cargo test` 30/30 / `pnpm test` 47/47 / `tsc` 全绿 / `vite build` 通过
 - [x] 文档回改：`docs/prd.md`（Non-Goal 回撤为「仅支持纯文本粘贴/输入」）、`docs/data.md` §5.1（三张新表契约）、本文件 Phase 8
 - [ ] 操作者人工验收（见上）；完毕后归档 change：`openspec archive add-collections`
-- [x] `git commit -m "feat(P8): 合集与自存文字——系统合集 + 自建合集 + 纯文本自有读物"`（commit `0c95f8d`；历史记录补强 `250da65`）
+- [x] `git commit -m "feat(P8): 合集与自存文字——系统合集 + 自建合集 + 纯文本自有读物"`（commit `0c95f8d`；历史记录补强 `250da65` + `PENDING`）
 
 ---
 
