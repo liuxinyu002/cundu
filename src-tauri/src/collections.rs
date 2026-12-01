@@ -1076,7 +1076,7 @@ pub(crate) fn import_user_doc_json(conn: &Connection, json: &str) -> Result<User
     Ok(out)
 }
 
-/// 文件 → 读取（读取失败日志点）→ import_user_doc_json
+/// 文件 → 读取（读取失败日志点）→ import_user_doc_json → 落库成功后删除源文件
 pub(crate) fn import_user_doc_from_path(
     conn: &Connection,
     path: &str,
@@ -1085,9 +1085,14 @@ pub(crate) fn import_user_doc_from_path(
         log::warn!("import_user_doc 读取失败：{path} {e}");
         format!("读取文件失败：{e}")
     })?;
-    import_user_doc_json(conn, &json)
+    let out = import_user_doc_json(conn, &json)?;
+    // 落库成功 → 删源文件（失败只记日志：行已写入，不该让整单报错；失败保留文件供修正重导）
+    match std::fs::remove_file(path) {
+        Ok(()) => log::info!("import_user_doc 已删除源文件：{path}"),
+        Err(e) => log::warn!("import_user_doc 源文件删除失败：{path} {e}"),
+    }
+    Ok(out)
 }
-
 
 #[tauri::command]
 pub fn list_collections(lib: State<Library>) -> Result<Vec<CollectionDto>, String> {
@@ -1762,7 +1767,14 @@ mod tests {
         std::fs::write(&path, IMPORT_JSON).unwrap();
         let doc = import_user_doc_from_path(&conn, path.to_str().unwrap()).unwrap();
         assert_eq!(doc.title, "记承天寺夜游");
-        std::fs::remove_file(&path).unwrap();
+        assert!(!path.exists(), "导入成功后删除源文件");
+
+        // 校验失败：不删源文件（用户修好可重导）
+        let bad_path = std::env::temp_dir().join(format!("{}.json", gen_id("import_bad")));
+        std::fs::write(&bad_path, r#"{"title":"","author":"佚名","paragraphs":["正文"]}"#).unwrap();
+        assert!(import_user_doc_from_path(&conn, bad_path.to_str().unwrap()).is_err());
+        assert!(bad_path.exists(), "导入被拒时保留源文件");
+        std::fs::remove_file(&bad_path).unwrap();
 
         let e = import_user_doc_from_path(&conn, "/nonexistent/cundu.json").unwrap_err();
         assert!(e.starts_with("读取文件失败"), "{e}");
