@@ -626,7 +626,7 @@
 | `create_collection(name)` / `rename_collection(id,name)` / `delete_collection(id)` | P8 | 写 | 自建合集 CRUD |
 | `list_collection_items(id)` | P8 | 读 | 合集条目（系统合集按查询解析） |
 | `add_to_collection(id,item_kind,item_id)` / `remove_from_collection(...)` | P8 | 写 | 合集条目增删（多态引用） |
-| `set_user_doc_read(id, read_completed?)` | P8 | 写 | 自存文字完成态（MAX 粘滞，触底/一屏放得下时写 true） |
+| `save_user_doc_progress(id, scroll_top_px, read_completed?)` / `get_user_doc_state(id)` | P8 | 写/读 | 自存文字进度与完成态（滚动覆盖写，完成态 MAX 粘滞） |
 | `create_user_doc(title,author,text)` / `delete_user_doc(id)` / `get_user_doc(id)` / `list_user_docs()` | P8 | 读写 | 自存纯文本（拆段/档位/级联删除） |
 | `import_user_doc(path)` | P9 | 写 | 导入 JSON 为自存文字（Rust 读文件/解析/注疏锚定校验/落库） |
 | （事件）`open_work_in_panel` | P6 | emit | 弹窗 → 主窗展开 |
@@ -698,9 +698,9 @@
 
 用户实测历史页「自存文章读完却无『已读完』标签」——根因是设计遗留：自存文字无完成态字段，历史查询只按 `layout_tier='S'` 派生，M/L 档读到触底也不会标记。修复（change `add-user-doc-read`，与 works 同口径）：
 
-1. `user_docs` 加 `read_completed INTEGER NOT NULL DEFAULT 0`（`ensure_schema` 幂等补列，旧行默认 0）
+1. `user_docs` 加 `read_completed INTEGER NOT NULL DEFAULT 0` 与 `scroll_top_px REAL NOT NULL DEFAULT 0`（`ensure_schema` 幂等补列，旧行默认 0）
 2. `db_mark_item_opened` 自存分支：Tier S 打开即写 `read_completed=1`（MAX 粘滞）；M/L 打开不算读完
-3. 新 IPC `set_user_doc_read(id, read_completed?)`：前端 `ReadingCard` 触底/一屏放得下时写 true，平时不写不回退（与 `save_scroll_progress` 同口径）
+3. 新 IPC `save_user_doc_progress(id, scroll_top_px, read_completed?)`：前端 `ReadingCard` 滚动时实时覆盖写位置、触底/一屏放得下时写 true，完成态不回退（与 `save_scroll_progress` 同口径）；`get_user_doc_state(id)` 回读位置与完成态，`useLibrary.fetchState` 对 `ud_` 前缀走它恢复滚动
 4. 历史查询自存分支 `CASE WHEN layout_tier='S' THEN 1 ELSE COALESCE(read_completed,0) END`（旧 S 行不回归、M/L 读真实列值）
 
-验证：`cargo test` 37/37（新增 `user_doc_completed_only_on_bottom_for_ml` + 旧库补列断言）、`tsc` / `vite build` / `pnpm test` 47/47 全绿。
+验证：`cargo test` 37/37（新增 `user_doc_completed_only_on_bottom_for_ml`：M 档打开不标记 / 触底标记 / 完成态粘滞 / 滚动覆盖写与负值钳制 / 未知 id 拒绝 + 旧库补列断言）、`tsc` / `vite build` / `pnpm test` 47/47 全绿。

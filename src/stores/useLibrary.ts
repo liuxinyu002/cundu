@@ -8,7 +8,7 @@
  */
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import type { Work } from "../types/work";
+import { isUserDocId, type Work } from "../types/work";
 
 interface TodayQueueDto {
   works: Work[];
@@ -89,6 +89,24 @@ export const useLibrary = create<Library>()((set, get) => ({
 
   fetchState: async (workId) => {
     if (get().states[workId]?.fetched) return;
+    // 自存文字无 user_work_state：滚动位置回读走 get_user_doc_state（change add-user-doc-read）
+    if (isUserDocId(workId)) {
+      try {
+        const s = await invoke<{ id: string; scroll_top_px: number; read_completed: boolean }>(
+          "get_user_doc_state",
+          { id: workId },
+        );
+        set({
+          states: {
+            ...get().states,
+            [workId]: { isFavorite: false, scrollTop: s.scroll_top_px, savedHash: null, fetched: true },
+          },
+        });
+      } catch (e) {
+        console.error("get_user_doc_state failed:", e);
+      }
+      return;
+    }
     try {
       const s = await invoke<WorkStateDto>("get_work_state", { id: workId });
       const existing = get().states[workId];

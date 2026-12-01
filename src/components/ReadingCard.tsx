@@ -489,12 +489,13 @@ function WorkBody({
           let raf = 0;
           let persistTimer: ReturnType<typeof setTimeout> | null = null;
           const persist = (top: number, completed: boolean) => {
-            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库；完成态走 set_user_doc_read（change add-user-doc-read）
+            // 自存文字（ud_ 前缀）无 user_work_state 行，进度/完成态走 save_user_doc_progress（change add-user-doc-read）
             if (isUserDocId(work.id)) {
-              invoke("set_user_doc_read", {
+              invoke("save_user_doc_progress", {
                 id: work.id,
+                scrollTopPx: top,
                 readCompleted: completed || undefined,
-              }).catch((e) => console.error("set_user_doc_read failed:", e));
+              }).catch((e) => console.error("save_user_doc_progress failed:", e));
               return;
             }
             invoke("save_scroll_progress", {

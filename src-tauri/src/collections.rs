@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS user_docs (
     char_count INTEGER NOT NULL,
     layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S','M','L')),
     target_width_px INTEGER NOT NULL,
+    scroll_top_px REAL NOT NULL DEFAULT 0,
     read_completed INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 )"#;
@@ -59,8 +60,9 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("create collection_items: {e}"))?;
     // 已在用的 user_docs 无 last_opened_at（CREATE IF NOT EXISTS 不补列）
     ensure_column(conn, "user_docs", "last_opened_at", "TEXT")?;
-    // 自存文字完成态（change add-user-doc-read）：旧行默认 0，Tier S 打开即读、M/L 触底写入
+    // 自存文字完成态 + 滚动位置（change add-user-doc-read）：旧行默认 0
     ensure_column(conn, "user_docs", "read_completed", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(conn, "user_docs", "scroll_top_px", "REAL NOT NULL DEFAULT 0")?;
     // change add-user-doc-import：注疏/旁文/底本扩展列，旧行 NULL（渲染层回落默认）
     for (column, decl) in [
         ("subtitle", "TEXT"),
@@ -207,6 +209,14 @@ pub struct HistoryItemDto {
     pub layout_tier: String,
     pub read_completed: bool,
     pub last_opened_at: String,
+}
+
+/// 自存文字状态回读（get_user_doc_state）：滚动位置 + 完成态
+#[derive(Serialize)]
+pub struct UserDocStateDto {
+    pub id: String,
+    pub scroll_top_px: f64,
+    pub read_completed: bool,
 }
 
 /* ---------------- 档位计算（与 ETL 阈值同源）与输入边界 ---------------- */
@@ -617,26 +627,45 @@ pub(crate) fn db_mark_item_opened(
 }
 
 /// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序。
-/// 自存文字无 user_work_state / 无完成态字段：Tier S（单屏读完）在历史里直接
-/// 派生为「已读完」，其余档位不计完成态。
-/* ---------------- 自存文字完成态 ---------------- */
+/* ---------------- 自存文字状态（滚动位置 + 完成态） ---------------- */
 
-/// 自存文字完成态写入（MAX 粘滞，不回退）：触底 / 一屏放得下时前端传 true。
-pub(crate) fn db_set_user_doc_read(
+/// 自存文字进度写入：滚动位置直接覆盖，完成态 MAX 粘滞不回退（与 user_work_state 同口径）。
+pub(crate) fn db_save_user_doc_progress(
     conn: &Connection,
     doc_id: &str,
-    completed: bool,
+    scroll_top_px: f64,
+    read_completed: Option<bool>,
 ) -> Result<(), String> {
+    let scroll = if scroll_top_px < 0.0 { 0.0 } else { scroll_top_px };
     let updated = conn
         .execute(
-            "UPDATE user_docs SET read_completed = MAX(read_completed, ?1) WHERE id = ?2",
-            params![completed as i64, doc_id],
+            "UPDATE user_docs
+                SET scroll_top_px = ?1,
+                    read_completed = MAX(read_completed, ?2)
+             WHERE id = ?3",
+            params![scroll, read_completed.unwrap_or(false) as i64, doc_id],
         )
         .map_err(|e| e.to_string())?;
     if updated == 0 {
         return Err("文字不存在或已删除".into());
     }
     Ok(())
+}
+
+/// 自存文字状态回读（恢复滚动位置；完成态供历史/其它页使用）。
+pub(crate) fn db_get_user_doc_state(conn: &Connection, doc_id: &str) -> Result<UserDocStateDto, String> {
+    let (scroll, completed): (f64, i64) = conn
+        .query_row(
+            "SELECT scroll_top_px, read_completed FROM user_docs WHERE id = ?1",
+            params![doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| "文字不存在或已删除".to_string())?;
+    Ok(UserDocStateDto {
+        id: doc_id.to_string(),
+        scroll_top_px: scroll,
+        read_completed: completed != 0,
+    })
 }
 
 pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
@@ -1197,17 +1226,20 @@ pub fn mark_item_opened(
 }
 
 #[tauri::command]
-pub fn set_user_doc_read(
+pub fn save_user_doc_progress(
     lib: State<Library>,
     id: String,
+    scroll_top_px: f64,
     read_completed: Option<bool>,
 ) -> Result<(), String> {
     let conn = lib.conn.lock().map_err(|_| "db lock")?;
-    // 前端仅在触底/一屏放得下时传 true（与 save_scroll_progress 同口径）；平时不写不回退
-    if let Some(completed) = read_completed {
-        db_set_user_doc_read(&conn, &id, completed)?;
-    }
-    Ok(())
+    db_save_user_doc_progress(&conn, &id, scroll_top_px, read_completed)
+}
+
+#[tauri::command]
+pub fn get_user_doc_state(lib: State<Library>, id: String) -> Result<UserDocStateDto, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    db_get_user_doc_state(&conn, &id)
 }
 
 #[tauri::command]
@@ -1585,15 +1617,26 @@ mod tests {
             "M 档自存文字打开不算读完"
         );
 
-        // 触底写入 true
-        db_set_user_doc_read(&conn, &doc.id, true).unwrap();
+        // 触底写入 true + 滚动位置
+        db_save_user_doc_progress(&conn, &doc.id, 240.0, Some(true)).unwrap();
         assert!(db_list_history(&conn).unwrap()[0].read_completed, "触底后打上已读完");
+        assert_eq!(
+            db_get_user_doc_state(&conn, &doc.id).unwrap().scroll_top_px,
+            240.0,
+            "滚动位置落库并回读"
+        );
 
-        // MAX 粘滞：false 不回退
-        db_set_user_doc_read(&conn, &doc.id, false).unwrap();
+        // 滚动位置直接覆盖，完成态 MAX 粘滞不回退；负值钳制为 0
+        db_save_user_doc_progress(&conn, &doc.id, -5.0, Some(false)).unwrap();
         assert!(db_list_history(&conn).unwrap()[0].read_completed, "完成态只升不降");
+        assert_eq!(
+            db_get_user_doc_state(&conn, &doc.id).unwrap().scroll_top_px,
+            0.0,
+            "负滚动位置钳制为 0"
+        );
 
-        assert!(db_set_user_doc_read(&conn, "nope", true).is_err());
+        assert!(db_save_user_doc_progress(&conn, "nope", 1.0, Some(true)).is_err());
+        assert!(db_get_user_doc_state(&conn, "nope").is_err());
     }
 
     #[test]
