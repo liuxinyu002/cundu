@@ -183,10 +183,12 @@ function ItemRow({
   item,
   note,
   action,
+  selectable,
 }: {
   item: RowItem;
   note?: string;
   action?: React.ReactNode;
+  selectable?: { checked: boolean; onToggle: () => void };
 }) {
   const openInMain = () => {
     const event = item.kind === "user_doc" ? "open_user_doc_in_panel" : "open_work_in_panel";
@@ -198,11 +200,16 @@ function ItemRow({
     <div className="flex items-start gap-1">
       <button
         type="button"
-        onClick={openInMain}
+        onClick={selectable ? selectable.onToggle : openInMain}
         className="min-w-0 flex-1 rounded-md px-3 py-2 text-left transition-colors hover:bg-paper-shade"
       >
         <div className="flex items-baseline justify-between gap-2">
           <span className="font-semibold text-ink" style={FONT_READING}>
+            {selectable && (
+              <span className="mr-1 text-red" style={FONT_META}>
+                {selectable.checked ? "✓" : "○"}
+              </span>
+            )}
             【{item.title}】
             {item.subtitle && <span className="text-ink-soft"> · {item.subtitle}</span>}
           </span>
@@ -481,6 +488,10 @@ function CollectionDetail({
   const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
   /** 待归入合集的文字 id（导入完成 / 行内「加入合集」触发，change add-user-doc-shelf） */
   const [shelfIds, setShelfIds] = useState<string[] | null>(null);
+  /** 我的 Tab：文字搜索（标题/作者）与批量多选 */
+  const [docFilter, setDocFilter] = useState("");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
   const editable = collection.kind === "user";
@@ -590,6 +601,8 @@ function CollectionDetail({
     }
     writeLastShelf(collectionIds);
     setBusy(false);
+    setSelectMode(false);
+    setSelected(new Set());
     loadItems();
     if (failed.length > 0) setError(`归入失败 ${failed.length} 处：${failed[0]}`);
   };
@@ -732,6 +745,33 @@ function CollectionDetail({
           )}
           {isMine && (
             <Fragment>
+              <input
+                value={docFilter}
+                onChange={(e) => setDocFilter(e.target.value)}
+                placeholder="搜索我的文字（标题/作者）…"
+                className={`${INPUT_CLASS} min-w-0 flex-1`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode((v) => !v);
+                  setSelected(new Set());
+                  setConfirmDoc(null);
+                }}
+                className={selectMode ? BTN_RED_CLASS : BTN_CLASS}
+              >
+                {selectMode ? "取消选择" : "选择"}
+              </button>
+              {selectMode && (
+                <button
+                  type="button"
+                  disabled={selected.size === 0}
+                  onClick={() => setShelfIds([...selected])}
+                  className={BTN_CLASS}
+                >
+                  归入合集{selected.size > 0 ? ` (${selected.size})` : ""}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -782,16 +822,36 @@ function CollectionDetail({
           <EmptyHint text={editable ? "合集里还没有条目。" : "这里还空着。"} />
         ) : (
           <div className="flex flex-col gap-1">
-            {items.map((item, i) => {
+            {(docFilter.trim() && isMine
+              ? items.filter(
+                  (i) => i.title.includes(docFilter.trim()) || i.author.includes(docFilter.trim()),
+                )
+              : items
+            ).map((item, i, list) => {
               const row = collectionRowItem(item);
               const removable = editable || (isFavorites && item.item_kind === "work");
               const deletable = isMine && item.item_kind === "user_doc";
+              const inSelect = selectMode && isMine;
               return (
                 <Fragment key={row.key}>
                   <ItemRow
                     item={row}
+                    selectable={
+                      inSelect
+                        ? {
+                            checked: selected.has(item.item_id),
+                            onToggle: () =>
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(item.item_id)) next.delete(item.item_id);
+                                else next.add(item.item_id);
+                                return next;
+                              }),
+                          }
+                        : undefined
+                    }
                     action={
-                      deletable ? (
+                      inSelect ? undefined : deletable ? (
                         confirmDoc === item.item_id ? (
                           <span className="flex shrink-0 items-center gap-1">
                             <button
@@ -841,7 +901,7 @@ function CollectionDetail({
                       ) : undefined
                     }
                   />
-                  {i < items.length - 1 && <RowDivider seedKey={row.key} />}
+                  {i < list.length - 1 && <RowDivider seedKey={row.key} />}
                 </Fragment>
               );
             })}
@@ -961,7 +1021,7 @@ function docPickRow(doc: UserDocSummaryDto): PickRow {
 }
 
 /**
- * 归入合集选择器（change add-user-doc-shelf）：只列自建合集，可搜索、可多选、可就地新建。
+ * 归入合集选择器（change add-user-doc-shelf）：只列自建合集，可多选、可就地新建。
  * 默认勾选「上次归入的合集」与「已含全部所选文字的合集」，用户仍可改。
  * 复用 add_to_collection（user_doc 已支持，重复为 no-op），无新增 IPC。
  */
@@ -978,7 +1038,6 @@ function ShelfPicker({
   /** collectionId → 已含所选文字条数（=docIds.length 时显示「已归入」） */
   const [members, setMembers] = useState<Record<string, number>>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState("");
   const [newName, setNewName] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -1036,34 +1095,17 @@ function ShelfPicker({
       .catch((e) => setErr(String(e)));
   };
 
-  const keyword = filter.trim();
-  const list = (cols ?? []).filter((c) => !keyword || c.name.includes(keyword));
   const total = (cols ?? []).length;
 
   return (
     <div className="flex max-h-64 shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2">
-      <div className="flex items-center gap-1.5">
-        <input
-          autoFocus
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={`搜索合集（共 ${total} 个）…`}
-          className={INPUT_CLASS}
-        />
-        <button type="button" onClick={onClose} className={BTN_CLASS}>
-          取消
-        </button>
-      </div>
-
       <div className="min-h-0 flex-1 overflow-y-auto">
         {cols === null ? (
           <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
         ) : total === 0 ? (
           <p className="py-3 text-center text-xs text-ink-muted">还没有自建合集，先在下面新建一个。</p>
-        ) : list.length === 0 ? (
-          <p className="py-3 text-center text-xs text-ink-muted">无匹配合集</p>
         ) : (
-          list.map((c) => {
+          (cols ?? []).map((c) => {
             const full = members[c.id] === docIds.length;
             return (
               <button
@@ -1090,6 +1132,9 @@ function ShelfPicker({
       </div>
 
       <div className="flex items-center gap-1.5">
+        <button type="button" onClick={onClose} className={BTN_CLASS}>
+          取消
+        </button>
         <input
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
