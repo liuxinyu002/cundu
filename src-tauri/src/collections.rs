@@ -553,7 +553,7 @@ pub(crate) fn db_list_collection_items(
         SYS_MINE => {
             let mut stmt = conn
                 .prepare(
-                    "SELECT 'user_doc', id, title, subtitle, author, COALESCE(category, 'prose'),
+                    "SELECT 'user_doc', id, title, NULL, author, COALESCE(category, 'prose'),
                             char_count, layout_tier
                      FROM user_docs ORDER BY created_at DESC, rowid DESC",
                 )
@@ -621,7 +621,8 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
              FROM works w JOIN user_work_state s ON s.work_id = w.id
              WHERE s.last_opened_at IS NOT NULL
              UNION ALL
-             SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL, 'prose',
+             SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL,
+                    COALESCE(d.category, 'prose'),
                     d.char_count, d.layout_tier,
                     CASE WHEN d.layout_tier = 'S' THEN 1 ELSE 0 END, d.last_opened_at
              FROM user_docs d
@@ -1655,6 +1656,10 @@ mod tests {
         assert_eq!(mine[0].item_id, doc.id);
         assert_eq!(mine[0].category, "poem", "「我的」透传导入 category");
         assert_eq!(db_list_user_docs(&conn).unwrap()[0].category, "poem");
+        // 历史页同样透传导入 category（不再硬编码 prose）
+        db_mark_item_opened(&conn, "user_doc", &doc.id).unwrap();
+        let hist = db_list_history(&conn).unwrap();
+        assert!(hist.iter().any(|h| h.item_id == doc.id && h.category == "poem"), "历史透传 category");
 
         // 粘贴路径不写 category：列表回落 prose，详情旧行为不变
         let pasted = db_create_user_doc(&conn, "题", "佚名", "正文").unwrap();
