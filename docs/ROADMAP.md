@@ -567,6 +567,35 @@
 
 ---
 
+## Phase 10 — 「我的」文字归入自定义合集（入口 + 搜索 + 上次沿用）◐ 代码完成（2026-12-01，人工验证待进行）
+
+*目标：自存文字不再只能从「合集 → 添加现有作品」反向加入，改为在「我的」就近归入；一文可属多合集（`collection_items` 主键 `(collection_id,item_kind,item_id)` 天然多对多），「我的」仍是全部自存文字的计算视图，不做「搬走/隐藏」。*
+*依赖：Phase 8（`add_to_collection` 已支持 `user_doc`）*
+*工作量：0.5 会话（纯前端，无 schema、无 IPC 变更）*
+
+### What's New
+- 「我的」每行新增「加入合集」→ 打开归入选择器（只列自建合集，**可搜索**、多选、**就地新建合集并选中**，已含全部所选文字的合集标「已归入」并默认勾选）
+- **导入完成后自动弹出归入选择器**（一次把多篇落进同一合集，省去逐篇点击）
+- 默认沿用上次归入的合集集合（`localStorage: cundu:shelf:last`），用户每次仍可改；一篇可同时归入多个合集
+- 归入实现复用 `add_to_collection`：重复为 no-op、失败逐条汇总不中断、成功后刷新列表
+
+### IPC / 权限
+- 无新增 IPC（复用 `list_collections` / `list_collection_items` / `create_collection` / `add_to_collection`）
+
+### Task Checklist
+- [x] `ShelfPicker` 选择器组件（搜索 / 多选 / 新建 / 已归入标记 / 上次沿用）
+- [x] 「我的」行内「加入合集」入口 + 导入完成后自动弹出
+- [x] 归入执行：`docIds × collectionIds` 逐对 `add_to_collection`，写 `lastShelf`
+- [x] `pnpm build`（含 `tsc`）/ `pnpm test` 47/47 通过
+- [ ] 人工验证（操作者）：导入多篇 → 弹选择器 → 新建「兰道尔·门罗」→ 归入 → 合集内可见且「我的」仍在 → 再次归入默认勾选上次合集
+
+### Definition of Done
+- [x] 代码就绪：`tsc --noEmit` / `vite build` / `pnpm test` 全绿
+- [ ] 操作者人工验收
+- [ ] 未建 OpenSpec change（纯前端入口，无契约/schema 变更）；若后续加「批量多选已存文字」或「导入 JSON 指定合集」再补 change
+
+---
+
 ## 5. 明确不做（v1，防范围蔓延）
 
 - 实时协同/多用户/云同步 —— 本地优先是产品原则
@@ -576,6 +605,7 @@
 - 无限信息流/自动连播 —— 有限队列即终点
 - Windows/Linux 移植 —— macOS（WKWebView + NSPanel）优先，架构预留但不实现
 - 键盘/活动窗口监控 —— 隐私红线
+- 合集只做「归类」不做「搬走」：「我的」恒为全部自存文字的计算视图，不做从「我的」隐藏/移出的独立归属（一文可属多合集，见 Phase 10）
 
 ## 6. IPC Surface Map（全量）
 

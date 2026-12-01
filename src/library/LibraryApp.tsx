@@ -30,6 +30,7 @@ import type {
   CollectionDto,
   CollectionItemDto,
   HistoryItemDto,
+  UserDocDto,
   UserDocSummaryDto,
 } from "@/types/work";
 
@@ -61,6 +62,26 @@ const CATEGORY_LABEL: Record<string, string> = {
 /** 系统合集 id（与 collections.rs 常量一一对应） */
 const SYS_FAVORITES = "sys_favorites";
 const SYS_MINE = "sys_mine";
+
+/** 归属记忆（change add-user-doc-shelf）：「默认沿用上次归入的合集」，用户每次仍可改 */
+const LAST_SHELF_KEY = "cundu:shelf:last";
+
+function readLastShelf(): string[] {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LAST_SHELF_KEY) ?? "[]");
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLastShelf(ids: string[]) {
+  try {
+    localStorage.setItem(LAST_SHELF_KEY, JSON.stringify(ids));
+  } catch {
+    /* 隐私模式等写入失败不应影响归入结果 */
+  }
+}
 
 /** 防御性硬上限（D13）：与 collections.rs MAX_DOC_CHARS 同值 */
 const MAX_DOC_CHARS = 200_000;
@@ -458,6 +479,8 @@ function CollectionDetail({
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** 待确认删除的自存文字 id（二次确认） */
   const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
+  /** 待归入合集的文字 id（导入完成 / 行内「加入合集」触发，change add-user-doc-shelf） */
+  const [shelfIds, setShelfIds] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const editable = collection.kind === "user";
@@ -527,14 +550,18 @@ function CollectionDetail({
       });
       if (!paths || paths.length === 0) return;
       const failed: string[] = [];
+      const created: string[] = [];
       for (const path of paths) {
         try {
-          await invoke("import_user_doc", { path });
+          const doc = await invoke<UserDocDto>("import_user_doc", { path });
+          created.push(doc.id);
         } catch (e) {
           failed.push(`${path.split("/").pop() || path}：${String(e)}`);
         }
       }
       loadItems();
+      // 导入后顺手问归属：多篇一次落定，省去逐篇「加入合集」
+      if (created.length > 0) setShelfIds(created);
       if (failed.length > 0) {
         setError(`导入 ${paths.length - failed.length} 篇，${failed.length} 篇失败：${failed.join("；")}`);
       }
@@ -543,6 +570,28 @@ function CollectionDetail({
     } finally {
       setImporting(false);
     }
+  };
+
+  /** 归入合集：docIds × collectionIds 逐对 add_to_collection（已属即 no-op），
+   *  失败汇总不中断，成功后记住本批合集供下次默认勾选。 */
+  const shelve = async (docIds: string[], collectionIds: string[]) => {
+    setShelfIds(null);
+    setBusy(true);
+    setError(null);
+    const failed: string[] = [];
+    for (const collectionId of collectionIds) {
+      for (const docId of docIds) {
+        try {
+          await invoke("add_to_collection", { id: collectionId, itemKind: "user_doc", itemId: docId });
+        } catch (e) {
+          failed.push(String(e));
+        }
+      }
+    }
+    writeLastShelf(collectionIds);
+    setBusy(false);
+    loadItems();
+    if (failed.length > 0) setError(`归入失败 ${failed.length} 处：${failed[0]}`);
   };
 
   const rename = () => {
@@ -718,6 +767,13 @@ function CollectionDetail({
           onClose={() => setPasting(false)}
         />
       )}
+      {shelfIds && (
+        <ShelfPicker
+          docIds={shelfIds}
+          onConfirm={(ids) => void shelve(shelfIds, ids)}
+          onClose={() => setShelfIds(null)}
+        />
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         {items === null ? (
@@ -756,13 +812,23 @@ function CollectionDetail({
                             </button>
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDoc(item.item_id)}
-                            className={ROW_ACTION_CLASS}
-                          >
-                            删除
-                          </button>
+                          <span className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setShelfIds([item.item_id])}
+                              className={ROW_ACTION_CLASS}
+                            >
+                              加入合集
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDoc(item.item_id)}
+                              className={ROW_ACTION_CLASS}
+                            >
+                              删除
+                            </button>
+                          </span>
                         )
                       ) : removable ? (
                         <button
@@ -892,6 +958,162 @@ function docPickRow(doc: UserDocSummaryDto): PickRow {
     author: doc.author,
     meta: `自存 · ${doc.char_count} 字`,
   };
+}
+
+/**
+ * 归入合集选择器（change add-user-doc-shelf）：只列自建合集，可搜索、可多选、可就地新建。
+ * 默认勾选「上次归入的合集」与「已含全部所选文字的合集」，用户仍可改。
+ * 复用 add_to_collection（user_doc 已支持，重复为 no-op），无新增 IPC。
+ */
+function ShelfPicker({
+  docIds,
+  onConfirm,
+  onClose,
+}: {
+  docIds: string[];
+  onConfirm: (collectionIds: string[]) => void;
+  onClose: () => void;
+}) {
+  const [cols, setCols] = useState<CollectionDto[] | null>(null);
+  /** collectionId → 已含所选文字条数（=docIds.length 时显示「已归入」） */
+  const [members, setMembers] = useState<Record<string, number>>({});
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState("");
+  const [newName, setNewName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const all = await invoke<CollectionDto[]>("list_collections");
+      const users = all.filter((c) => c.kind === "user");
+      const counts: Record<string, number> = {};
+      await Promise.all(
+        users.map(async (c) => {
+          const items = await invoke<CollectionItemDto[]>("list_collection_items", { id: c.id });
+          const ids = new Set(items.map((i) => i.item_id));
+          counts[c.id] = docIds.filter((d) => ids.has(d)).length;
+        }),
+      );
+      if (!alive) return;
+      const last = readLastShelf();
+      setCols(users);
+      setMembers(counts);
+      setPicked(
+        new Set(
+          users
+            .filter((c) => counts[c.id] === docIds.length || last.includes(c.id))
+            .map((c) => c.id),
+        ),
+      );
+    })().catch((e) => {
+      console.error("load shelf collections failed:", e);
+      if (alive) setCols([]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [docIds]);
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const createAndPick = () => {
+    const name = newName.trim();
+    if (!name) return;
+    setErr(null);
+    invoke<CollectionDto>("create_collection", { name })
+      .then((c) => {
+        setCols((prev) => [...(prev ?? []), c]);
+        setPicked((prev) => new Set(prev).add(c.id));
+        setNewName("");
+      })
+      .catch((e) => setErr(String(e)));
+  };
+
+  const keyword = filter.trim();
+  const list = (cols ?? []).filter((c) => !keyword || c.name.includes(keyword));
+  const total = (cols ?? []).length;
+
+  return (
+    <div className="flex max-h-64 shrink-0 flex-col gap-1.5 rounded-md bg-paper-shade px-2.5 py-2">
+      <div className="flex items-center gap-1.5">
+        <input
+          autoFocus
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder={`搜索合集（共 ${total} 个）…`}
+          className={INPUT_CLASS}
+        />
+        <button type="button" onClick={onClose} className={BTN_CLASS}>
+          取消
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {cols === null ? (
+          <p className="py-3 text-center text-xs text-ink-muted">载入中…</p>
+        ) : total === 0 ? (
+          <p className="py-3 text-center text-xs text-ink-muted">还没有自建合集，先在下面新建一个。</p>
+        ) : list.length === 0 ? (
+          <p className="py-3 text-center text-xs text-ink-muted">无匹配合集</p>
+        ) : (
+          list.map((c) => {
+            const full = members[c.id] === docIds.length;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggle(c.id)}
+                className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-background"
+              >
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="shrink-0 text-xs text-red" style={FONT_META}>
+                    {picked.has(c.id) ? "✓" : "○"}
+                  </span>
+                  <span className="min-w-0 truncate text-sm text-ink" style={FONT_READING}>
+                    {c.name}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs text-ink-muted" style={FONT_META}>
+                  {full ? "已归入" : `${c.item_count} 篇`}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") createAndPick();
+          }}
+          placeholder="新建合集并选中…"
+          className={INPUT_CLASS}
+        />
+        <button type="button" disabled={!newName.trim()} onClick={createAndPick} className={BTN_CLASS}>
+          新建
+        </button>
+        <button
+          type="button"
+          disabled={picked.size === 0}
+          onClick={() => onConfirm([...picked])}
+          className={BTN_RED_CLASS}
+        >
+          {picked.size > 0 ? `归入 ${picked.size} 个合集` : "归入合集"}
+        </button>
+      </div>
+      {err && <ErrorHint text={err} />}
+    </div>
+  );
 }
 
 /** 档位软提示口径：与 collections.rs layout_tier_of 同源（<60 S / 60–300 M / >300 L） */
