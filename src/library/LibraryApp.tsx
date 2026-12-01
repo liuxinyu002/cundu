@@ -498,6 +498,15 @@ function CollectionDetail({
   const isFavorites = collection.id === SYS_FAVORITES;
   const isMine = collection.id === SYS_MINE;
 
+  /** 我的 Tab：搜索过滤后的可见条目（全选与列表渲染共用） */
+  const keyword = docFilter.trim();
+  const visibleItems =
+    keyword && isMine
+      ? (items ?? []).filter((i) => i.title.includes(keyword) || i.author.includes(keyword))
+      : (items ?? []);
+  const allVisibleSelected =
+    visibleItems.length > 0 && visibleItems.every((i) => selected.has(i.item_id));
+
   const loadItems = useCallback(() => {
     invoke<CollectionItemDto[]>("list_collection_items", { id: collection.id })
       .then((rows) => {
@@ -763,14 +772,33 @@ function CollectionDetail({
                 {selectMode ? "取消选择" : "选择"}
               </button>
               {selectMode && (
-                <button
-                  type="button"
-                  disabled={selected.size === 0}
-                  onClick={() => setShelfIds([...selected])}
-                  className={BTN_CLASS}
-                >
-                  归入合集{selected.size > 0 ? ` (${selected.size})` : ""}
-                </button>
+                <Fragment>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visibleIds = visibleItems.map((i) => i.item_id);
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        for (const id of visibleIds) {
+                          if (allVisibleSelected) next.delete(id);
+                          else next.add(id);
+                        }
+                        return next;
+                      });
+                    }}
+                    className={BTN_CLASS}
+                  >
+                    {allVisibleSelected ? "取消全选" : "全选"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selected.size === 0}
+                    onClick={() => setShelfIds([...selected])}
+                    className={BTN_CLASS}
+                  >
+                    归入合集{selected.size > 0 ? ` (${selected.size})` : ""}
+                  </button>
+                </Fragment>
               )}
               <button
                 type="button"
@@ -822,12 +850,7 @@ function CollectionDetail({
           <EmptyHint text={editable ? "合集里还没有条目。" : "这里还空着。"} />
         ) : (
           <div className="flex flex-col gap-1">
-            {(docFilter.trim() && isMine
-              ? items.filter(
-                  (i) => i.title.includes(docFilter.trim()) || i.author.includes(docFilter.trim()),
-                )
-              : items
-            ).map((item, i, list) => {
+            {visibleItems.map((item, i) => {
               const row = collectionRowItem(item);
               const removable = editable || (isFavorites && item.item_kind === "work");
               const deletable = isMine && item.item_kind === "user_doc";
@@ -901,7 +924,7 @@ function CollectionDetail({
                       ) : undefined
                     }
                   />
-                  {i < list.length - 1 && <RowDivider seedKey={row.key} />}
+                  {i < visibleItems.length - 1 && <RowDivider seedKey={row.key} />}
                 </Fragment>
               );
             })}
