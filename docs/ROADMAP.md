@@ -563,6 +563,7 @@
 - [x] 代码就绪：`cargo test` / `tsc` / `vite build` / `cargo build` 全绿
 - [ ] 真实 URL 跑通 skill + App 导入冒烟（见上，需网络与 GUI）
 - [ ] 操作者人工验收；归档顺序：先 `openspec archive add-collections`（其 delta 同步出 `collections` 主 spec），再归档本 change（其 delta 以 MODIFIED 覆盖「自存文字无注疏/无底本」口径）
+- [x] `git commit -m "feat(P9): 自存文字导入——JSON 契约 + 注疏/旁文/底本渲染 + cundu-import skill"`（commit `e42da48`）
 
 ---
 
