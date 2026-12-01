@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS user_docs (
     char_count INTEGER NOT NULL,
     layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S','M','L')),
     target_width_px INTEGER NOT NULL,
+    read_completed INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 )"#;
 
@@ -58,6 +59,8 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("create collection_items: {e}"))?;
     // 已在用的 user_docs 无 last_opened_at（CREATE IF NOT EXISTS 不补列）
     ensure_column(conn, "user_docs", "last_opened_at", "TEXT")?;
+    // 自存文字完成态（change add-user-doc-read）：旧行默认 0，Tier S 打开即读、M/L 触底写入
+    ensure_column(conn, "user_docs", "read_completed", "INTEGER NOT NULL DEFAULT 0")?;
     // change add-user-doc-import：注疏/旁文/底本扩展列，旧行 NULL（渲染层回落默认）
     for (column, decl) in [
         ("subtitle", "TEXT"),
@@ -596,7 +599,10 @@ pub(crate) fn db_mark_item_opened(
         "user_doc" => {
             let updated = conn
                 .execute(
-                    "UPDATE user_docs SET last_opened_at = datetime('now','localtime')
+                    "UPDATE user_docs
+                        SET last_opened_at = datetime('now','localtime'),
+                            read_completed = MAX(read_completed,
+                                CASE WHEN layout_tier = 'S' THEN 1 ELSE 0 END)
                      WHERE id = ?1",
                     params![item_id],
                 )
@@ -613,6 +619,26 @@ pub(crate) fn db_mark_item_opened(
 /// 历史 = 有 last_opened_at 的策展作品 ∪ 自存文字，按打开时间倒序。
 /// 自存文字无 user_work_state / 无完成态字段：Tier S（单屏读完）在历史里直接
 /// 派生为「已读完」，其余档位不计完成态。
+/* ---------------- 自存文字完成态 ---------------- */
+
+/// 自存文字完成态写入（MAX 粘滞，不回退）：触底 / 一屏放得下时前端传 true。
+pub(crate) fn db_set_user_doc_read(
+    conn: &Connection,
+    doc_id: &str,
+    completed: bool,
+) -> Result<(), String> {
+    let updated = conn
+        .execute(
+            "UPDATE user_docs SET read_completed = MAX(read_completed, ?1) WHERE id = ?2",
+            params![completed as i64, doc_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if updated == 0 {
+        return Err("文字不存在或已删除".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, String> {
     let mut stmt = conn
         .prepare(
@@ -624,7 +650,7 @@ pub(crate) fn db_list_history(conn: &Connection) -> Result<Vec<HistoryItemDto>, 
              SELECT 'user_doc', d.id, d.title, NULL, d.author, NULL,
                     COALESCE(d.category, 'prose'),
                     d.char_count, d.layout_tier,
-                    CASE WHEN d.layout_tier = 'S' THEN 1 ELSE 0 END, d.last_opened_at
+                    CASE WHEN d.layout_tier = 'S' THEN 1 ELSE COALESCE(d.read_completed, 0) END, d.last_opened_at
              FROM user_docs d
              WHERE d.last_opened_at IS NOT NULL
              ORDER BY 11 DESC, 2 ASC",
@@ -1171,6 +1197,20 @@ pub fn mark_item_opened(
 }
 
 #[tauri::command]
+pub fn set_user_doc_read(
+    lib: State<Library>,
+    id: String,
+    read_completed: Option<bool>,
+) -> Result<(), String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    // 前端仅在触底/一屏放得下时传 true（与 save_scroll_progress 同口径）；平时不写不回退
+    if let Some(completed) = read_completed {
+        db_set_user_doc_read(&conn, &id, completed)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn list_history(lib: State<Library>) -> Result<Vec<HistoryItemDto>, String> {
     let conn = lib.conn.lock().map_err(|_| "db lock")?;
     db_list_history(&conn)
@@ -1533,6 +1573,30 @@ mod tests {
     }
 
     #[test]
+    fn user_doc_completed_only_on_bottom_for_ml() {
+        let conn = test_conn();
+        // M 档：>60 字（重复 80 字）
+        let doc = db_create_user_doc(&conn, "长篇", "佚名", &"甲".repeat(80)).unwrap();
+        assert_eq!(doc.layout_tier, "M");
+
+        db_mark_item_opened(&conn, "user_doc", &doc.id).unwrap();
+        assert!(
+            !db_list_history(&conn).unwrap()[0].read_completed,
+            "M 档自存文字打开不算读完"
+        );
+
+        // 触底写入 true
+        db_set_user_doc_read(&conn, &doc.id, true).unwrap();
+        assert!(db_list_history(&conn).unwrap()[0].read_completed, "触底后打上已读完");
+
+        // MAX 粘滞：false 不回退
+        db_set_user_doc_read(&conn, &doc.id, false).unwrap();
+        assert!(db_list_history(&conn).unwrap()[0].read_completed, "完成态只升不降");
+
+        assert!(db_set_user_doc_read(&conn, "nope", true).is_err());
+    }
+
+    #[test]
     fn history_merges_works_and_user_docs_by_time() {
         let conn = test_conn();
         let doc = db_create_user_doc(&conn, "自存", "佚名", "正文\n\n第二段").unwrap();
@@ -1603,6 +1667,11 @@ mod tests {
             [],
         )
         .unwrap();
+        // 旧行 read_completed 回落默认 0（Tier S 由历史查询派生，不依赖列值）
+        let rc: i64 = conn
+            .query_row("SELECT read_completed FROM user_docs WHERE id = 'ud_x'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rc, 0);
         // 幂等：重复执行不报错也不重复加列
         ensure_schema(&conn).unwrap();
     }

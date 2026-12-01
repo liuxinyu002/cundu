@@ -218,6 +218,7 @@ CREATE TABLE IF NOT EXISTS user_docs (
     char_count INTEGER NOT NULL,              -- 非空白字符数（含标点），与 ETL 同口径
     layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S', 'M', 'L')),
     target_width_px INTEGER NOT NULL,         -- 310 | 376 | 400
+    read_completed INTEGER NOT NULL DEFAULT 0,-- 完成态（MAX 粘滞）：Tier S 打开即 1；M/L 触底/一屏放得下时写 1
     created_at TEXT NOT NULL,
     last_opened_at TEXT                       -- 打开即记录（阅读历史），重复打开刷新
 );
@@ -242,11 +243,11 @@ CREATE TABLE IF NOT EXISTS collection_items (
 - **收藏为合集子集（轻量方案）**：收藏 = `user_work_state.is_favorite = 1` 的查询视图，不落 `collection_items` 行；S 键语义不变。
 - **删除语义**：删自建合集仅删合集与成员关系（作品/文字留存）；删自存文字在事务内级联清成员关系后删正文；`works` 只读。
 - **防御性硬上限**：正文 200,000 字，超出拒绝提交（不做业务性字数限制，不足 S/M/L 阈值时仅软提示）。
-- **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**三条判据（共用 `MAX` 粘滞，不回退）：① Tier S（<60 字）打开即写 `read_completed=1`；② M/L 档正文高度未超出可视区（无需滚动，前端实测 `bodyNat ≤ avail`）时打开即写；③ 正文超出可视区时读到触底写入。自存文字无完成态字段，历史查询按 `layout_tier='S'` 派生。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at`。
+- **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**三条判据（共用 `MAX` 粘滞，不回退）：① Tier S（<60 字）打开即写 `read_completed=1`；② M/L 档正文高度未超出可视区（无需滚动，前端实测 `bodyNat ≤ avail`）时打开即写；③ 正文超出可视区时读到触底写入。**自存文字同口径**（change `add-user-doc-read`）：`user_docs.read_completed` 同为 `MAX` 粘滞，Tier S 打开即写、M/L 由前端 `set_user_doc_read(id, read_completed)` 在触底/一屏放得下时写 true；历史查询 `CASE WHEN layout_tier='S' THEN 1 ELSE COALESCE(read_completed,0) END`。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at` 与 `read_completed`。
 
 ### 5.2 自存文字导入契约（change `add-user-doc-import`，2026-12-01）
 
-「我的 → 导入文件」（`tauri-plugin-dialog` 选文件）→ IPC `import_user_doc(path)`：Rust 侧 `std::fs` 读文件 → 解析 JSON → 校验 → 计算 `char_count`/`layout_tier`/`target_width_px` → 落 `user_docs`（新旧共 19 列）。旧库由 `ensure_schema()` 幂等 `ensure_column` 补 10 列，旧行 NULL，渲染层回落默认（`category="prose"`、无注疏/旁文/底本）。
+「我的 → 导入文件」（`tauri-plugin-dialog` 选文件）→ IPC `import_user_doc(path)`：Rust 侧 `std::fs` 读文件 → 解析 JSON → 校验 → 计算 `char_count`/`layout_tier`/`target_width_px` → 落 `user_docs`（新旧共 20 列）。旧库由 `ensure_schema()` 幂等 `ensure_column` 补 11 列（10 列扩展 + `read_completed`），旧行 NULL，渲染层回落默认（`category="prose"`、无注疏/旁文/底本）。
 
 JSON 形状（与 `docs/data.md` §6 `WorkCorpusSchema` 同源裁剪，无 `id`/`rights_status`/`_computed`）：
 

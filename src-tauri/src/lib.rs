@@ -76,6 +76,7 @@ pub fn run() {
             collections::list_user_docs,
             collections::get_user_doc,
             collections::mark_item_opened,
+            collections::set_user_doc_read,
             collections::list_history,
             panel::get_dot_anchor,
             panel::set_dot_anchor,

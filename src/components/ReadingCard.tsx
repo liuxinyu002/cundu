@@ -489,8 +489,14 @@ function WorkBody({
           let raf = 0;
           let persistTimer: ReturnType<typeof setTimeout> | null = null;
           const persist = (top: number, completed: boolean) => {
-            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库（change add-collections）
-            if (isUserDocId(work.id)) return;
+            // 自存文字（ud_ 前缀）无 user_work_state 行，不落滚动进度库；完成态走 set_user_doc_read（change add-user-doc-read）
+            if (isUserDocId(work.id)) {
+              invoke("set_user_doc_read", {
+                id: work.id,
+                readCompleted: completed || undefined,
+              }).catch((e) => console.error("set_user_doc_read failed:", e));
+              return;
+            }
             invoke("save_scroll_progress", {
               workId: work.id,
               scrollTopPx: top,
