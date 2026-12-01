@@ -522,7 +522,7 @@
 *工作量：1–2 会话（change `add-user-doc-import`）*
 
 ### What's New
-- 「我的 → 导入文件」：`tauri-plugin-dialog` 文件选择器（默认目录 `~/Documents/藏书册导入/`）→ `import_user_doc(path)`
+- 「我的 → 导入文件」：`tauri-plugin-dialog` 文件选择器（默认目录 `~/Documents/藏书册导入/`，**可多选**）→ 逐篇 `import_user_doc(path)`，某篇失败不影响其余篇，导入结束汇总「成功 N 篇 / 失败 M 篇：文件名＋原因」（不做导入去重）
 - `user_docs` 扩展 10 列：`subtitle` / `era_or_period` / `translator` / `category` / `preface` / `postscript` / `stanza_breaks_json` / `annotations_json` / `source_type` / `source_reference`（`ensure_schema` 幂等补列，旧行 NULL）
 - Rust 侧导入校验：必填与边界（标题 200 / 作者 100 / 正文 200k 字 / category 枚举）+ 注疏锚定（`explanation` 2–48 字、`term` 非空且非重叠出现次数 ≥ `occurrence`、`paragraph_index` 与 `stanza_breaks` 边界）+ 分阕边界；任一失败整单拒绝
 - 导入内容在主窗渲染：注疏气泡 / 小序 / 尾评 / 底本小字（`userDocToWork` 透传 + NULL 回落默认，旧粘贴文字渲染不变）；列表与摘要 category 由硬编码 `prose` 改 `COALESCE(category,'prose')`
@@ -545,7 +545,7 @@
 - [x] `src/types/work.ts` 扩展 `UserDocDto`；`UserDocSummaryDto` 补 `category`
 - [x] `App.tsx` `userDocToWork` 改透传 + NULL 回落默认
 - [x] `ReadingCard` 底部 `source_reference` 小字展示位
-- [x] `LibraryApp` 「我的」新增「导入文件」按钮（`open()` → `invoke` → 刷新；取消静默 no-op；失败展示错误；读取中禁点「导入中…」）
+- [x] `LibraryApp` 「我的」新增「导入文件」按钮（`open()` 多选 → 逐篇 `invoke` → 刷新；取消静默 no-op；读取中禁点「导入中…」；失败汇总展示）
 
 #### Skill 与仓库卫生
 - [x] `.claude/skills/cundu-import/SKILL.md`（契约 + 自校验脚本，脚本已用样例正/负例验证）

@@ -510,7 +510,8 @@ function CollectionDetail({
       .finally(() => setBusy(false));
   };
 
-  /** 导入 JSON 文件：文件选择器取路径 → Rust 读取/校验/落库（用户取消时静默 no-op） */
+  /** 导入 JSON 文件：文件选择器多选 → 逐篇 invoke（一篇一个 user_doc）。
+   *  用户取消时静默 no-op；某篇失败不影响其余篇目，事后汇总报错。 */
   const importDoc = async () => {
     if (importing) return;
     setImporting(true);
@@ -518,15 +519,25 @@ function CollectionDetail({
     try {
       // skill 默认产出目录（design D8）
       const defaultPath = await join(await homeDir(), "Documents", "藏书册导入");
-      const path = await open({
-        multiple: false,
+      const paths = await open({
+        multiple: true,
         directory: false,
         defaultPath,
         filters: [{ name: "导入 JSON", extensions: ["json"] }],
       });
-      if (!path) return;
-      await invoke("import_user_doc", { path });
+      if (!paths || paths.length === 0) return;
+      const failed: string[] = [];
+      for (const path of paths) {
+        try {
+          await invoke("import_user_doc", { path });
+        } catch (e) {
+          failed.push(`${path.split("/").pop() || path}：${String(e)}`);
+        }
+      }
       loadItems();
+      if (failed.length > 0) {
+        setError(`导入 ${paths.length - failed.length} 篇，${failed.length} 篇失败：${failed.join("；")}`);
+      }
     } catch (e) {
       setError(String(e));
     } finally {
