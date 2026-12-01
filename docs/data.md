@@ -199,12 +199,22 @@ CREATE TABLE daily_queue (
 三张用户表随 `init()` 幂等建表（`CREATE TABLE IF NOT EXISTS`），**仅存于本地 `app_data_dir`，不进随包分发的 `corner_read.db`、不进 `daily_queue` 推荐流，升级重建 `works` 时保留**：
 
 ```sql
--- 4. 用户自存纯文本（右侧阅读卡片复用，无注疏/无底本信息）
+-- 4. 用户自存文字：粘贴创建无旁文；导入路径（change add-user-doc-import）带注疏/旁文/底本
 CREATE TABLE IF NOT EXISTS user_docs (
     id TEXT PRIMARY KEY,                      -- 'ud_' 前缀，时间戳 + 进程内序号
     title TEXT NOT NULL,                      -- 上限 200 字
+    subtitle TEXT,                            -- 副标题 / 词题（旧行 NULL）
     author TEXT NOT NULL,                     -- 上限 100 字（可填「佚名」）
-    paragraphs_json TEXT NOT NULL,            -- JSON Array: string[]（提交时按空行拆段）
+    era_or_period TEXT,                       -- 朝代 / 时期
+    translator TEXT,                          -- 译者
+    category TEXT,                            -- poem | prose | story（旧行 NULL，读取回落 prose）
+    preface TEXT,                             -- 小序 / 题记（朱砂竖线样式）
+    paragraphs_json TEXT NOT NULL,            -- JSON Array: string[]（粘贴按空行拆段；导入即契约 paragraphs）
+    stanza_breaks_json TEXT,                  -- JSON Array: number[]，分阕段索引（0 基，< 段数-1）
+    postscript TEXT,                          -- 尾评 / 后记（暖纸底块样式）
+    annotations_json TEXT,                    -- JSON Array: Annotation[]（契约同 §6，导入时 Rust 校验锚定）
+    source_type TEXT,                         -- 导入源类型（url / book / document / text）
+    source_reference TEXT,                    -- 底本信息（卡片底部小字；URL 或版本）
     char_count INTEGER NOT NULL,              -- 非空白字符数（含标点），与 ETL 同口径
     layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S', 'M', 'L')),
     target_width_px INTEGER NOT NULL,         -- 310 | 376 | 400
@@ -233,6 +243,24 @@ CREATE TABLE IF NOT EXISTS collection_items (
 - **删除语义**：删自建合集仅删合集与成员关系（作品/文字留存）；删自存文字在事务内级联清成员关系后删正文；`works` 只读。
 - **防御性硬上限**：正文 200,000 字，超出拒绝提交（不做业务性字数限制，不足 S/M/L 阈值时仅软提示）。
 - **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**三条判据（共用 `MAX` 粘滞，不回退）：① Tier S（<60 字）打开即写 `read_completed=1`；② M/L 档正文高度未超出可视区（无需滚动，前端实测 `bodyNat ≤ avail`）时打开即写；③ 正文超出可视区时读到触底写入。自存文字无完成态字段，历史查询按 `layout_tier='S'` 派生。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at`。
+
+### 5.2 自存文字导入契约（change `add-user-doc-import`，2026-12-01）
+
+「我的 → 导入文件」（`tauri-plugin-dialog` 选文件）→ IPC `import_user_doc(path)`：Rust 侧 `std::fs` 读文件 → 解析 JSON → 校验 → 计算 `char_count`/`layout_tier`/`target_width_px` → 落 `user_docs`（新旧共 19 列）。旧库由 `ensure_schema()` 幂等 `ensure_column` 补 10 列，旧行 NULL，渲染层回落默认（`category="prose"`、无注疏/旁文/底本）。
+
+JSON 形状（与 `docs/data.md` §6 `WorkCorpusSchema` 同源裁剪，无 `id`/`rights_status`/`_computed`）：
+
+| 字段 | 必填 | 校验口径 |
+|---|---|---|
+| `title` / `author` | ✓ | 非空；分别 ≤200 / ≤100 字 |
+| `paragraphs` | ✓ | 非空数组，每段非空；总字数 ≤200,000 |
+| `category` | | `poem`/`prose`/`story`，缺省 `prose` |
+| `subtitle` / `era_or_period` / `translator` / `preface` / `postscript` | | 可选文本 |
+| `stanza_breaks` | | 索引 0 基，每条 < `paragraphs.length - 1` |
+| `source` | | `{type, reference, retrieved_at}`；仅 `type`/`reference` 落库（`retrieved_at` 不入库） |
+| `annotations[]` | | 每条 `{target, paragraph_index, term, occurrence, phonetic, explanation}`：`target` ∈ `body`/`title`/`preface`；`body` 必带有效 `paragraph_index`；`term` 非空且在锚定文本（`body`=段文本 / `title`=`title + " " + subtitle` / `preface`=小序）中非重叠出现次数 ≥ `occurrence`；`explanation` 2–48 字 |
+
+任何一条不通过 → 整单拒绝，不产生半篇落库；错误信息指明第几条注疏/哪个字段。导入内容与本表其余行同策略：**仅存本地、不进 `works`/`daily_queue`、升级保留**。
 
 ---
 

@@ -36,6 +36,7 @@ pub fn run() {
         .plugin(logging::plugin())
         .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             apply_dock_icon();
             if let Ok(dir) = app.path().app_log_dir() {
@@ -70,6 +71,7 @@ pub fn run() {
             collections::add_to_collection,
             collections::remove_from_collection,
             collections::create_user_doc,
+            collections::import_user_doc,
             collections::delete_user_doc,
             collections::list_user_docs,
             collections::get_user_doc,

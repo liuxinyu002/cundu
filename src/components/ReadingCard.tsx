@@ -837,6 +837,7 @@ function BodyArea({
             </React.Fragment>
           ))}
       {work.postscript && <PostscriptBlock work={work} />}
+      {work.source_reference && <SourceReference text={work.source_reference} />}
     </div>
   );
 
@@ -887,6 +888,22 @@ function PostscriptBlock({ work }: { work: Work }) {
       }}
     >
       {work.postscript}
+    </div>
+  );
+}
+
+/** 底本信息：卡片正文底部浅墨小字（change add-user-doc-import D6，策展与导入文字共用） */
+function SourceReference({ text }: { text: string }) {
+  return (
+    <div
+      style={{
+        marginTop: 10,
+        color: "var(--cr-ink-muted)",
+        fontSize: "0.8em",
+        lineHeight: 1.5,
+      }}
+    >
+      底本：{text}
     </div>
   );
 }

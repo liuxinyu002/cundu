@@ -13,3 +13,10 @@ src-tauri/gen/schemas/
 ._*
 .DS_Store
 scripts/build/
+
+# Claude 工作流配置：整体不入库，仅 cundu-import skill 随仓库分发（change add-user-doc-import）
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/cundu-import/
+.claude/**/._*

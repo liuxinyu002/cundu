@@ -12,7 +12,7 @@
 - **用户**：macOS 深度用户（开发者优先），在编译等待、切任务间隙等 1–10 分钟碎片场景阅读。
 - **差异点**：零摩擦（无书架直达正文）、零抢焦（非激活 NSPanel 不打断当前工作）、内容包裹（窗口随体裁自适应）、单篇完整（不拆页截断）。
 - **硬约束**：本地优先（无网络依赖、无遥测）；macOS 优先；Tauri v2 技术栈已锁定（见 §2）。
-- **明确不做（v1）**：社交评论/打卡/排行榜、无限信息流、AI 解读问答、网页剪藏、EPUB/PDF 导入、监控键盘推断空闲、TTS、云同步、多端（P2 之后另行立项）。
+- **明确不做（v1）**：社交评论/打卡/排行榜、无限信息流、AI 解读问答、App 内网页抓取、EPUB/PDF 导入、监控键盘推断空闲、TTS、云同步、多端（P2 之后另行立项）。网页文章的可导入路径为 Phase 9：抓取/注疏在 Claude 侧由 `cundu-import` skill 完成，App 只导入 JSON。
 
 ## 1. 关键常量速查（实施时勿再翻文档）
 
@@ -464,7 +464,7 @@
 - 合集 Tab（取代原收藏 Tab，Tab 序 `collections | history | shortcuts | settings`）；收藏以「系统合集之一」形态保留（零迁移）
 - 系统合集固定序：诗 / 文 / 故事 / 收藏 / 我的（计算视图，不落表）
 - 用户自建合集：新建 / 改名 / 删除 / 加条目 / 移条目
-- 自存文字（`user_docs`）：粘贴或输入纯文本，`title`/`author` 必填，按空行拆段，档位自动识别 + 软提示，无注疏/无底本信息
+- 自存文字（`user_docs`）：粘贴或输入纯文本，`title`/`author` 必填，按空行拆段，档位自动识别 + 软提示；粘贴路径无注疏/无底本信息（注疏/旁文/底本仅由导入路径带入，见 Phase 9）
 - 三张用户侧表：`user_docs` / `collections` / `collection_items`（`init()` 幂等建表，永不进随包库与推荐流）
 - **历史记录补强（2026-11-30 追加）**：记录时机由「滚动过」改为「打开过」（Tier S 短诗与未滚动作品原永不入历史），历史页合并策展作品与自存文字，重复打开刷新时间；**「已读完」三档判据**：Tier S 打开即置 / 正文一屏放得下的 M/L 打开即置（如 86 字《江城子》原永不命中）/ 需滚动的 M/L 读到触底（`MAX` 粘滞不回退）；历史 Tab 回前台自动重拉
 
@@ -515,11 +515,62 @@
 
 ---
 
+## Phase 9 — 自存文字导入（JSON + 注疏/旁文/底本）◐ 代码完成（2026-12-01，人工验证待进行）
+
+*目标：把网页文章或文本文档导入为自存文字，带注疏气泡、小序、尾评、底本信息；抓取与注疏生成在 Claude 侧由 `cundu-import` skill 完成，App 只负责导入 JSON 与渲染。*
+*依赖：Phase 8（合集与自存文字）*
+*工作量：1–2 会话（change `add-user-doc-import`）*
+
+### What's New
+- 「我的 → 导入文件」：`tauri-plugin-dialog` 文件选择器（默认目录 `~/Documents/藏书册导入/`）→ `import_user_doc(path)`
+- `user_docs` 扩展 10 列：`subtitle` / `era_or_period` / `translator` / `category` / `preface` / `postscript` / `stanza_breaks_json` / `annotations_json` / `source_type` / `source_reference`（`ensure_schema` 幂等补列，旧行 NULL）
+- Rust 侧导入校验：必填与边界（标题 200 / 作者 100 / 正文 200k 字 / category 枚举）+ 注疏锚定（`explanation` 2–48 字、`term` 非空且非重叠出现次数 ≥ `occurrence`、`paragraph_index` 与 `stanza_breaks` 边界）+ 分阕边界；任一失败整单拒绝
+- 导入内容在主窗渲染：注疏气泡 / 小序 / 尾评 / 底本小字（`userDocToWork` 透传 + NULL 回落默认，旧粘贴文字渲染不变）；列表与摘要 category 由硬编码 `prose` 改 `COALESCE(category,'prose')`
+- `ReadingCard` 卡片底部新增 `source_reference` 展示位（策展作品一并受益）
+- 新 skill `.claude/skills/cundu-import`：URL/文档 → 抓取 → 元信息与正文 → 旁文 → 注疏（15–48 字锚定）→ 自校验脚本 → 写 `~/Documents/藏书册导入/<slug>.json`
+
+### IPC / 权限
+- `import_user_doc(path)`（读文件 + 解析 + 校验 + 落库，四类日志点）
+- 新 capability `dialog-open`（仅授 library 窗 `dialog:allow-open`；主微窗零新增权限）；`lib.rs` 注册 `tauri_plugin_dialog::init()`
+
+### Task Checklist
+
+#### 数据层与 IPC（`src-tauri/src/collections.rs`）
+- [x] `user_docs` 幂等补 10 列 + `UserDocDto`/`UserDocSummaryDto` 字段镜像；`get_user_doc` 返回扩展字段（旧行 NULL）
+- [x] `import_user_doc(path)`：读 → 解析 → 校验 → 计算档位/宽度 → 落库；read/parse/reject/success 四类日志点
+- [x] 列表与摘要 category `COALESCE(category,'prose')` 透传（「我的」与自建合集两条查询）
+- [x] `lib.rs` 注册 `import_user_doc` 与 `tauri_plugin_dialog::init()`；新 capability `dialog.json`
+
+#### 前端渲染与导入 UI
+- [x] `src/types/work.ts` 扩展 `UserDocDto`；`UserDocSummaryDto` 补 `category`
+- [x] `App.tsx` `userDocToWork` 改透传 + NULL 回落默认
+- [x] `ReadingCard` 底部 `source_reference` 小字展示位
+- [x] `LibraryApp` 「我的」新增「导入文件」按钮（`open()` → `invoke` → 刷新；取消静默 no-op；失败展示错误；读取中禁点「导入中…」）
+
+#### Skill 与仓库卫生
+- [x] `.claude/skills/cundu-import/SKILL.md`（契约 + 自校验脚本，脚本已用样例正/负例验证）
+- [ ] 用一篇真实 URL 跑通 skill 并产出契约 JSON（本机直连不可用，需操作者提供代理）
+- [ ] App 导入 skill 产出的 JSON 冒烟（注疏气泡 / 小序 / 尾评 / 底本）
+- [x] `.gitignore` 忽略 `.claude/*` 仅留新 skill；`git rm --cached` 既有 `.claude` 跟踪、删 `corpus-ingest`
+
+#### 测试与文档
+- [x] `cargo test` 36/36（新增 6 个导入用例：扩展字段落库与透传 / category 回落 / 锚定失败与释义越界与段索引越界与 term 空 / 必填与超长与枚举与分阕边界与 200k 上限 / 仅必填缺省 / 文件读取与读取失败）
+- [x] `tsc --noEmit` 全绿 + `vite build` / `cargo build` 通过
+- [x] 文档回改：`docs/prd.md`（回撤「不支持网页剪藏」）、`docs/data.md` §5.1/§5.2（`user_docs` 扩展列 + 导入契约）、本文件 Phase 9 与 §0/§5/§6
+- [ ] 人工验证（操作者）：导入含注疏/旁文/底本的 JSON → 主窗悬停气泡与旁文展示 → 删自存文字级联清理 → 旧粘贴文字渲染不变 → `daily_queue` 不含导入内容
+
+### Definition of Done
+- [x] 代码就绪：`cargo test` / `tsc` / `vite build` / `cargo build` 全绿
+- [ ] 真实 URL 跑通 skill + App 导入冒烟（见上，需网络与 GUI）
+- [ ] 操作者人工验收；归档顺序：先 `openspec archive add-collections`（其 delta 同步出 `collections` 主 spec），再归档本 change（其 delta 以 MODIFIED 覆盖「自存文字无注疏/无底本」口径）
+
+---
+
 ## 5. 明确不做（v1，防范围蔓延）
 
 - 实时协同/多用户/云同步 —— 本地优先是产品原则
 - AI 解读/问答、TTS 朗读 —— P2 之后另行立项
-- 网页剪藏、EPUB/PDF 通用导入 —— 与「策展级合规语料」定位冲突
+- 网页剪藏在 App 内不做（抓取与注疏由 Claude 侧 `cundu-import` skill 完成，App 只导入 JSON，见 Phase 9）；EPUB/PDF 通用导入 —— 与「策展级合规语料」定位冲突
 - 打卡/签到/积分/阅读时长统计 —— 违背「Respectful Exit」
 - 无限信息流/自动连播 —— 有限队列即终点
 - Windows/Linux 移植 —— macOS（WKWebView + NSPanel）优先，架构预留但不实现
@@ -543,6 +594,7 @@
 | `list_collection_items(id)` | P8 | 读 | 合集条目（系统合集按查询解析） |
 | `add_to_collection(id,item_kind,item_id)` / `remove_from_collection(...)` | P8 | 写 | 合集条目增删（多态引用） |
 | `create_user_doc(title,author,text)` / `delete_user_doc(id)` / `get_user_doc(id)` / `list_user_docs()` | P8 | 读写 | 自存纯文本（拆段/档位/级联删除） |
+| `import_user_doc(path)` | P9 | 写 | 导入 JSON 为自存文字（Rust 读文件/解析/注疏锚定校验/落库） |
 | （事件）`open_work_in_panel` | P6 | emit | 弹窗 → 主窗展开 |
 | （事件）`open_user_doc_in_panel` | P8 | emit | 合集 → 主窗展开自存文字 |
 | （事件）fullscreen-changed / monitor-changed | P1/P5 | emit | 系统环境感知 |

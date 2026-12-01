@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::db::{db_set_favorite, Library};
@@ -58,6 +58,21 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("create collection_items: {e}"))?;
     // 已在用的 user_docs 无 last_opened_at（CREATE IF NOT EXISTS 不补列）
     ensure_column(conn, "user_docs", "last_opened_at", "TEXT")?;
+    // change add-user-doc-import：注疏/旁文/底本扩展列，旧行 NULL（渲染层回落默认）
+    for (column, decl) in [
+        ("subtitle", "TEXT"),
+        ("era_or_period", "TEXT"),
+        ("translator", "TEXT"),
+        ("category", "TEXT"),
+        ("preface", "TEXT"),
+        ("postscript", "TEXT"),
+        ("stanza_breaks_json", "TEXT"),
+        ("annotations_json", "TEXT"),
+        ("source_type", "TEXT"),
+        ("source_reference", "TEXT"),
+    ] {
+        ensure_column(conn, "user_docs", column, decl)?;
+    }
     Ok(())
 }
 
@@ -114,18 +129,48 @@ pub struct CollectionItemDto {
     pub title: String,
     pub subtitle: Option<String>,
     pub author: String,
-    /// work 取 works.category；user_doc 恒 "prose"
+    /// work 取 works.category；user_doc 取 user_docs.category（旧行 NULL 回落 "prose"）
     pub category: String,
     pub char_count: i64,
     pub layout_tier: String,
+}
+
+/// 注疏条目（docs/data.md §6 AnnotationSchema 的 Rust 镜像，导入时反序列化 + 回传前端）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnnotationDto {
+    /// "body" | "title" | "preface"
+    pub target: String,
+    /// target 为 body 时为段落索引；title / preface 时为 null
+    #[serde(default)]
+    pub paragraph_index: Option<i64>,
+    pub term: String,
+    #[serde(default = "default_occurrence")]
+    pub occurrence: i64,
+    #[serde(default)]
+    pub phonetic: Option<String>,
+    pub explanation: String,
+}
+
+fn default_occurrence() -> i64 {
+    1
 }
 
 #[derive(Debug, Serialize)]
 pub struct UserDocDto {
     pub id: String,
     pub title: String,
+    pub subtitle: Option<String>,
     pub author: String,
+    pub era_or_period: Option<String>,
+    pub translator: Option<String>,
+    pub category: Option<String>,
+    pub preface: Option<String>,
     pub paragraphs: Vec<String>,
+    pub stanza_breaks: Option<Vec<i64>>,
+    pub postscript: Option<String>,
+    pub annotations: Vec<AnnotationDto>,
+    pub source_type: Option<String>,
+    pub source_reference: Option<String>,
     pub char_count: i64,
     pub layout_tier: String,
     pub target_width_px: i64,
@@ -137,6 +182,8 @@ pub struct UserDocSummaryDto {
     pub id: String,
     pub title: String,
     pub author: String,
+    /// 旧行无 category 列值 → COALESCE 回落 "prose"
+    pub category: String,
     pub char_count: i64,
     pub layout_tier: String,
     pub created_at: String,
@@ -506,7 +553,8 @@ pub(crate) fn db_list_collection_items(
         SYS_MINE => {
             let mut stmt = conn
                 .prepare(
-                    "SELECT 'user_doc', id, title, NULL, author, 'prose', char_count, layout_tier
+                    "SELECT 'user_doc', id, title, subtitle, author, COALESCE(category, 'prose'),
+                            char_count, layout_tier
                      FROM user_docs ORDER BY created_at DESC, rowid DESC",
                 )
                 .map_err(|e| e.to_string())?;
@@ -519,7 +567,8 @@ pub(crate) fn db_list_collection_items(
         id => collect(
             "SELECT ci.item_kind, ci.item_id, COALESCE(w.title, d.title, ''),
                     w.subtitle, COALESCE(w.author, d.author, ''),
-                    CASE ci.item_kind WHEN 'work' THEN w.category ELSE 'prose' END,
+                    CASE ci.item_kind WHEN 'work' THEN w.category
+                         ELSE COALESCE(d.category, 'prose') END,
                     COALESCE(w.char_count, d.char_count, 0),
                     COALESCE(w.layout_tier, d.layout_tier, 'S')
              FROM collection_items ci
@@ -644,8 +693,18 @@ pub(crate) fn db_create_user_doc(
     Ok(UserDocDto {
         id,
         title: title.to_string(),
+        subtitle: None,
         author: author.to_string(),
+        era_or_period: None,
+        translator: None,
+        category: None,
+        preface: None,
         paragraphs,
+        stanza_breaks: None,
+        postscript: None,
+        annotations: Vec::new(),
+        source_type: None,
+        source_reference: None,
         char_count,
         layout_tier: layout_tier.to_string(),
         target_width_px,
@@ -670,7 +729,7 @@ pub(crate) fn db_delete_user_doc(conn: &Connection, id: &str) -> Result<(), Stri
 pub(crate) fn db_list_user_docs(conn: &Connection) -> Result<Vec<UserDocSummaryDto>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, author, char_count, layout_tier, created_at
+            "SELECT id, title, author, COALESCE(category, 'prose'), char_count, layout_tier, created_at
              FROM user_docs ORDER BY created_at DESC, rowid DESC",
         )
         .map_err(|e| e.to_string())?;
@@ -680,38 +739,354 @@ pub(crate) fn db_list_user_docs(conn: &Connection) -> Result<Vec<UserDocSummaryD
                 id: r.get(0)?,
                 title: r.get(1)?,
                 author: r.get(2)?,
-                char_count: r.get(3)?,
-                layout_tier: r.get(4)?,
-                created_at: r.get(5)?,
+                category: r.get(3)?,
+                char_count: r.get(4)?,
+                layout_tier: r.get(5)?,
+                created_at: r.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
+/// NULL 列的 JSON 解析：旧行 / 空值 → None（不因为一个坏列整篇读不出来）
+fn json_col<T: serde::de::DeserializeOwned>(raw: Option<String>) -> Option<T> {
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+}
+
 pub(crate) fn db_get_user_doc(conn: &Connection, id: &str) -> Result<UserDocDto, String> {
     conn.query_row(
-        "SELECT id, title, author, paragraphs_json, char_count, layout_tier, target_width_px, created_at
+        "SELECT id, title, subtitle, author, era_or_period, translator, category, preface,
+                paragraphs_json, stanza_breaks_json, postscript, annotations_json,
+                source_type, source_reference, char_count, layout_tier, target_width_px, created_at
          FROM user_docs WHERE id = ?1",
         params![id],
         |r| {
-            let paragraphs_json: String = r.get(3)?;
+            let paragraphs_json: String = r.get(8)?;
             Ok(UserDocDto {
                 id: r.get(0)?,
                 title: r.get(1)?,
-                author: r.get(2)?,
+                subtitle: r.get(2)?,
+                author: r.get(3)?,
+                era_or_period: r.get(4)?,
+                translator: r.get(5)?,
+                category: r.get(6)?,
+                preface: r.get(7)?,
                 paragraphs: serde_json::from_str(&paragraphs_json).unwrap_or_default(),
-                char_count: r.get(4)?,
-                layout_tier: r.get(5)?,
-                target_width_px: r.get(6)?,
-                created_at: r.get(7)?,
+                stanza_breaks: json_col(r.get(9)?),
+                postscript: r.get(10)?,
+                annotations: json_col(r.get(11)?).unwrap_or_default(),
+                source_type: r.get(12)?,
+                source_reference: r.get(13)?,
+                char_count: r.get(14)?,
+                layout_tier: r.get(15)?,
+                target_width_px: r.get(16)?,
+                created_at: r.get(17)?,
             })
         },
     )
     .map_err(|_| "文字不存在或已删除".to_string())
 }
 
-/* ---------------- IPC ---------------- */
+/* ---------------- 导入（change add-user-doc-import） ---------------- */
+
+/// 导入契约（design D2）：必填 `title`/`author`/`paragraphs`，其余可选。
+/// 未知字段（如 `source.retrieved_at`）按 serde 默认忽略，不落库。
+#[derive(Deserialize)]
+struct ImportDoc {
+    title: String,
+    author: String,
+    paragraphs: Vec<String>,
+    #[serde(default)]
+    subtitle: Option<String>,
+    #[serde(default)]
+    era_or_period: Option<String>,
+    #[serde(default)]
+    translator: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    preface: Option<String>,
+    #[serde(default)]
+    stanza_breaks: Option<Vec<i64>>,
+    #[serde(default)]
+    postscript: Option<String>,
+    #[serde(default)]
+    source: Option<ImportSource>,
+    #[serde(default)]
+    annotations: Vec<AnnotationDto>,
+}
+
+#[derive(Deserialize)]
+struct ImportSource {
+    #[serde(default)]
+    r#type: Option<String>,
+    #[serde(default)]
+    reference: Option<String>,
+}
+
+/// 校验通过、待落库的导入结果
+struct ImportedDoc {
+    title: String,
+    subtitle: Option<String>,
+    author: String,
+    era_or_period: Option<String>,
+    translator: Option<String>,
+    category: String,
+    preface: Option<String>,
+    paragraphs: Vec<String>,
+    stanza_breaks: Option<Vec<i64>>,
+    postscript: Option<String>,
+    annotations: Vec<AnnotationDto>,
+    source_type: Option<String>,
+    source_reference: Option<String>,
+    char_count: i64,
+    layout_tier: &'static str,
+    target_width_px: i64,
+}
+
+/// 注疏释义长度上下限（docs/data.md §6：2..=48，适配 180px 气泡宽度）
+const MIN_EXPLANATION_CHARS: usize = 2;
+const MAX_EXPLANATION_CHARS: usize = 48;
+const CATEGORIES: [&str; 3] = ["poem", "prose", "story"];
+
+fn trim_opt(v: Option<String>) -> Option<String> {
+    v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// 注疏锚定校验（D5：口径与 docs/data.md §6 superRefine 一致）
+fn validate_annotations(
+    annotations: &[AnnotationDto],
+    title: &str,
+    subtitle: Option<&str>,
+    preface: Option<&str>,
+    paragraphs: &[String],
+) -> Result<(), String> {
+    for (i, ann) in annotations.iter().enumerate() {
+        let n = i + 1;
+        let len = ann.explanation.chars().count();
+        if !(MIN_EXPLANATION_CHARS..=MAX_EXPLANATION_CHARS).contains(&len) {
+            return Err(format!(
+                "第 {n} 条注疏「{}」释义 {len} 字，需 {MIN_EXPLANATION_CHARS}–{MAX_EXPLANATION_CHARS} 字",
+                ann.term
+            ));
+        }
+        if ann.term.trim().is_empty() {
+            return Err(format!("第 {n} 条注疏的 term 为空"));
+        }
+        if ann.occurrence < 1 {
+            return Err(format!("第 {n} 条注疏「{}」的 occurrence 需为正整数", ann.term));
+        }
+        let source = match ann.target.as_str() {
+            "title" => format!("{title} {}", subtitle.unwrap_or("")),
+            "preface" => preface.unwrap_or("").to_string(),
+            "body" => {
+                let Some(idx) = ann.paragraph_index else {
+                    return Err(format!("第 {n} 条注疏「{}」缺少 paragraph_index", ann.term));
+                };
+                match usize::try_from(idx).ok().and_then(|i| paragraphs.get(i)) {
+                    Some(p) => p.clone(),
+                    None => {
+                        return Err(format!(
+                            "第 {n} 条注疏「{}」的 paragraph_index ({idx}) 越界",
+                            ann.term
+                        ));
+                    }
+                }
+            }
+            other => {
+                return Err(format!(
+                    "第 {n} 条注疏 target 非法：{other}（仅 body/title/preface）"
+                ));
+            }
+        };
+        let matches = source.matches(ann.term.as_str()).count() as i64;
+        if matches < ann.occurrence {
+            return Err(format!(
+                "第 {n} 条注疏「{}」在 {} 中仅出现 {matches} 次，无法锚定第 {} 次",
+                ann.term, ann.target, ann.occurrence
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// 必填/长度/枚举/分阕/注疏逐项校验，任一失败整单拒绝
+fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
+    let title = doc.title.trim().to_string();
+    if title.is_empty() {
+        return Err("缺少必填项：title".into());
+    }
+    if title.chars().count() > MAX_TITLE_CHARS {
+        return Err(format!("标题过长（上限 {MAX_TITLE_CHARS} 字）"));
+    }
+    let author = doc.author.trim().to_string();
+    if author.is_empty() {
+        return Err("缺少必填项：author".into());
+    }
+    if author.chars().count() > MAX_AUTHOR_CHARS {
+        return Err(format!("作者过长（上限 {MAX_AUTHOR_CHARS} 字）"));
+    }
+    if doc.paragraphs.is_empty() {
+        return Err("缺少必填项：paragraphs".into());
+    }
+    let mut paragraphs = Vec::with_capacity(doc.paragraphs.len());
+    for p in &doc.paragraphs {
+        let p = p.trim();
+        if p.is_empty() {
+            return Err("正文存在空段落".into());
+        }
+        paragraphs.push(p.to_string());
+    }
+    let char_count = char_count_of(&paragraphs);
+    if char_count > MAX_DOC_CHARS as i64 {
+        return Err("内容过长".into());
+    }
+
+    let category = doc
+        .category
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "prose".to_string());
+    if !CATEGORIES.contains(&category.as_str()) {
+        return Err(format!("category 非法：{category}（仅 poem/prose/story）"));
+    }
+
+    let subtitle = trim_opt(doc.subtitle);
+    let preface = trim_opt(doc.preface);
+    let stanza_breaks = doc.stanza_breaks.filter(|v| !v.is_empty());
+    if let Some(breaks) = &stanza_breaks {
+        for brk in breaks {
+            if *brk < 0 || *brk as usize >= paragraphs.len() - 1 {
+                return Err(format!("stanza_breaks 索引 ({brk}) 超出有效段落边界"));
+            }
+        }
+    }
+
+    validate_annotations(
+        &doc.annotations,
+        &title,
+        subtitle.as_deref(),
+        preface.as_deref(),
+        &paragraphs,
+    )?;
+
+    let (layout_tier, target_width_px) = layout_tier_of(char_count);
+    Ok(ImportedDoc {
+        title,
+        subtitle,
+        author,
+        era_or_period: trim_opt(doc.era_or_period),
+        translator: trim_opt(doc.translator),
+        category,
+        preface,
+        paragraphs,
+        stanza_breaks,
+        postscript: trim_opt(doc.postscript),
+        annotations: doc.annotations,
+        source_type: trim_opt(doc.source.as_ref().and_then(|s| s.r#type.clone())),
+        source_reference: trim_opt(doc.source.as_ref().and_then(|s| s.reference.clone())),
+        char_count,
+        layout_tier,
+        target_width_px,
+    })
+}
+
+fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto, String> {
+    let id = gen_id("ud");
+    let created_at = now_str(conn)?;
+    let paragraphs_json = serde_json::to_string(&doc.paragraphs).map_err(|e| e.to_string())?;
+    let stanza_breaks_json = match &doc.stanza_breaks {
+        Some(v) => Some(serde_json::to_string(v).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let annotations_json = if doc.annotations.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&doc.annotations).map_err(|e| e.to_string())?)
+    };
+    conn.execute(
+        "INSERT INTO user_docs
+            (id, title, subtitle, author, era_or_period, translator, category, preface,
+             paragraphs_json, stanza_breaks_json, postscript, annotations_json,
+             source_type, source_reference, char_count, layout_tier, target_width_px, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+        params![
+            id,
+            doc.title,
+            doc.subtitle,
+            doc.author,
+            doc.era_or_period,
+            doc.translator,
+            doc.category,
+            doc.preface,
+            paragraphs_json,
+            stanza_breaks_json,
+            doc.postscript,
+            annotations_json,
+            doc.source_type,
+            doc.source_reference,
+            doc.char_count,
+            doc.layout_tier,
+            doc.target_width_px,
+            created_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(UserDocDto {
+        id,
+        title: doc.title,
+        subtitle: doc.subtitle,
+        author: doc.author,
+        era_or_period: doc.era_or_period,
+        translator: doc.translator,
+        category: Some(doc.category),
+        preface: doc.preface,
+        paragraphs: doc.paragraphs,
+        stanza_breaks: doc.stanza_breaks,
+        postscript: doc.postscript,
+        annotations: doc.annotations,
+        source_type: doc.source_type,
+        source_reference: doc.source_reference,
+        char_count: doc.char_count,
+        layout_tier: doc.layout_tier.to_string(),
+        target_width_px: doc.target_width_px,
+        created_at,
+    })
+}
+
+/// JSON 文本 → 解析 → 校验 → 落库（解析/校验/成功三类日志点）
+pub(crate) fn import_user_doc_json(conn: &Connection, json: &str) -> Result<UserDocDto, String> {
+    let parsed: ImportDoc = serde_json::from_str(json).map_err(|e| {
+        log::warn!("import_user_doc 解析失败：{e}");
+        format!("JSON 解析失败：{e}")
+    })?;
+    let doc = validate_import(parsed).map_err(|e| {
+        log::warn!("import_user_doc 校验拒绝：{e}");
+        e
+    })?;
+    let out = insert_imported_doc(conn, doc)?;
+    log::info!(
+        "import_user_doc 落库成功：id={} title={} char_count={}",
+        out.id,
+        out.title,
+        out.char_count
+    );
+    Ok(out)
+}
+
+/// 文件 → 读取（读取失败日志点）→ import_user_doc_json
+pub(crate) fn import_user_doc_from_path(
+    conn: &Connection,
+    path: &str,
+) -> Result<UserDocDto, String> {
+    let json = std::fs::read_to_string(path).map_err(|e| {
+        log::warn!("import_user_doc 读取失败：{path} {e}");
+        format!("读取文件失败：{e}")
+    })?;
+    import_user_doc_json(conn, &json)
+}
+
 
 #[tauri::command]
 pub fn list_collections(lib: State<Library>) -> Result<Vec<CollectionDto>, String> {
@@ -811,6 +1186,12 @@ pub fn list_user_docs(lib: State<Library>) -> Result<Vec<UserDocSummaryDto>, Str
 pub fn get_user_doc(lib: State<Library>, id: String) -> Result<UserDocDto, String> {
     let conn = lib.conn.lock().map_err(|_| "db lock")?;
     db_get_user_doc(&conn, &id)
+}
+
+#[tauri::command]
+pub fn import_user_doc(lib: State<Library>, path: String) -> Result<UserDocDto, String> {
+    let conn = lib.conn.lock().map_err(|_| "db lock")?;
+    import_user_doc_from_path(&conn, &path)
 }
 
 /* ---------------- 单测 ---------------- */
@@ -1218,5 +1599,167 @@ mod tests {
         .unwrap();
         // 幂等：重复执行不报错也不重复加列
         ensure_schema(&conn).unwrap();
+    }
+
+    /* ---------------- 导入（change add-user-doc-import） ---------------- */
+
+    const IMPORT_JSON: &str = r#"{
+        "title": "记承天寺夜游",
+        "subtitle": "苏轼小品",
+        "author": "苏轼",
+        "era_or_period": "宋",
+        "translator": null,
+        "category": "prose",
+        "preface": "元丰六年，谪居黄州。",
+        "paragraphs": ["元丰六年十月十二日夜，解衣欲睡。", "庭下如积水空明，水中藻荇交横。"],
+        "stanza_breaks": [0],
+        "postscript": "记游之小品，最见襟怀。",
+        "source": { "type": "url", "reference": "https://example.com/ji", "retrieved_at": "2026-12-01" },
+        "annotations": [
+            { "target": "body", "paragraph_index": 0, "term": "元丰六年", "occurrence": 1, "phonetic": null, "explanation": "宋神宗年号，公元一〇八三年" },
+            { "target": "title", "term": "承天寺", "occurrence": 1, "phonetic": null, "explanation": "黄州城南古寺，苏轼谪居时常游" },
+            { "target": "preface", "term": "黄州", "occurrence": 1, "phonetic": null, "explanation": "今湖北黄冈，苏轼贬谪之地" }
+        ]
+    }"#;
+
+    #[test]
+    fn import_persists_extended_fields() {
+        let conn = test_conn();
+        let doc = import_user_doc_json(&conn, IMPORT_JSON).unwrap();
+        assert_eq!(doc.category.as_deref(), Some("prose"));
+        assert_eq!(doc.source_type.as_deref(), Some("url"), "source.type → source_type");
+        assert_eq!(doc.char_count, 31, "非空白字符数（含标点）");
+        assert_eq!(doc.layout_tier, "S");
+        assert_eq!(doc.target_width_px, 310);
+
+        let loaded = db_get_user_doc(&conn, &doc.id).unwrap();
+        assert_eq!(loaded.subtitle.as_deref(), Some("苏轼小品"));
+        assert_eq!(loaded.era_or_period.as_deref(), Some("宋"));
+        assert_eq!(loaded.translator, None);
+        assert_eq!(loaded.preface.as_deref(), Some("元丰六年，谪居黄州。"));
+        assert_eq!(loaded.postscript.as_deref(), Some("记游之小品，最见襟怀。"));
+        assert_eq!(loaded.stanza_breaks.as_deref(), Some(&[0][..]));
+        assert_eq!(loaded.source_reference.as_deref(), Some("https://example.com/ji"));
+        assert_eq!(loaded.annotations.len(), 3, "注疏 JSON 透传");
+        assert_eq!(loaded.annotations[1].target, "title");
+        assert_eq!(loaded.annotations[1].paragraph_index, None);
+        assert_eq!(loaded.paragraphs, doc.paragraphs);
+    }
+
+    #[test]
+    fn imported_category_passes_through_and_old_rows_fall_back() {
+        let conn = test_conn();
+        let json = r#"{"title":"静夜思","author":"李白","category":"poem","paragraphs":["床前明月光","疑是地上霜"]}"#;
+        let doc = import_user_doc_json(&conn, json).unwrap();
+        let mine = db_list_collection_items(&conn, SYS_MINE).unwrap();
+        assert_eq!(mine[0].item_id, doc.id);
+        assert_eq!(mine[0].category, "poem", "「我的」透传导入 category");
+        assert_eq!(db_list_user_docs(&conn).unwrap()[0].category, "poem");
+
+        // 粘贴路径不写 category：列表回落 prose，详情旧行为不变
+        let pasted = db_create_user_doc(&conn, "题", "佚名", "正文").unwrap();
+        assert_eq!(pasted.category, None);
+        let mine = db_list_collection_items(&conn, SYS_MINE).unwrap();
+        assert!(mine.iter().any(|i| i.item_id == pasted.id && i.category == "prose"));
+        assert!(db_list_user_docs(&conn).unwrap().iter().any(|d| d.id == pasted.id && d.category == "prose"));
+    }
+
+    #[test]
+    fn import_rejects_broken_annotations() {
+        let conn = test_conn();
+        let err = |ann: serde_json::Value| {
+            import_user_doc_json(
+                &conn,
+                &serde_json::json!({
+                    "title": "记承天寺夜游",
+                    "author": "苏轼",
+                    "paragraphs": ["元丰六年十月十二日夜，解衣欲睡。"],
+                    "annotations": [ann],
+                })
+                .to_string(),
+            )
+            .unwrap_err()
+        };
+
+        // 锚定失败：term 实际只出现 1 次
+        let e = err(serde_json::json!({"target":"body","paragraph_index":0,"term":"元丰六年","occurrence":2,"explanation":"宋神宗年号"}));
+        assert!(e.contains("仅出现 1 次"), "{e}");
+        // 释义越界（下限 2 / 上限 48）
+        let e = err(serde_json::json!({"target":"body","paragraph_index":0,"term":"元丰六年","occurrence":1,"explanation":"年"}));
+        assert!(e.contains("释义 1 字"), "{e}");
+        let e = err(serde_json::json!({"target":"body","paragraph_index":0,"term":"元丰六年","occurrence":1,"explanation":"注".repeat(49)}));
+        assert!(e.contains("释义 49 字"), "{e}");
+        // 段索引越界 / 缺失 / term 为空 / target 非法
+        let e = err(serde_json::json!({"target":"body","paragraph_index":3,"term":"元丰六年","explanation":"宋神宗年号"}));
+        assert!(e.contains("越界"), "{e}");
+        let e = err(serde_json::json!({"target":"body","term":"元丰六年","explanation":"宋神宗年号"}));
+        assert!(e.contains("缺少 paragraph_index"), "{e}");
+        let e = err(serde_json::json!({"target":"body","paragraph_index":0,"term":"  ","explanation":"宋神宗年号"}));
+        assert!(e.contains("term 为空"), "{e}");
+        let e = err(serde_json::json!({"target":"postscript","term":"元丰六年","explanation":"宋神宗年号"}));
+        assert!(e.contains("target 非法"), "{e}");
+        // 整单拒绝：不产生半篇落库
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn import_rejects_missing_required_and_bounds() {
+        let conn = test_conn();
+        let err = |v: serde_json::Value| import_user_doc_json(&conn, &v.to_string()).unwrap_err();
+
+        assert_eq!(
+            err(serde_json::json!({"title":"  ","author":"佚名","paragraphs":["正文"]})),
+            "缺少必填项：title"
+        );
+        assert_eq!(
+            err(serde_json::json!({"title":"题","author":"","paragraphs":["正文"]})),
+            "缺少必填项：author"
+        );
+        assert_eq!(
+            err(serde_json::json!({"title":"题","author":"佚名","paragraphs":[]})),
+            "缺少必填项：paragraphs"
+        );
+        assert_eq!(
+            err(serde_json::json!({"title":"题","author":"佚名","paragraphs":["  "]})),
+            "正文存在空段落"
+        );
+        // 缺 title 字段整体解析失败
+        assert!(err(serde_json::json!({"author":"佚名","paragraphs":["正文"]})).contains("JSON 解析失败"));
+        // 标题 / 作者超长、category 枚举、分阕越界、内容超上限
+        assert!(err(serde_json::json!({"title":"题".repeat(201),"author":"佚名","paragraphs":["正文"]})).contains("标题过长"));
+        assert!(err(serde_json::json!({"title":"题","author":"人".repeat(101),"paragraphs":["正文"]})).contains("作者过长"));
+        assert!(err(serde_json::json!({"title":"题","author":"佚名","paragraphs":["正文"],"category":"essay"})).contains("category 非法"));
+        assert!(err(serde_json::json!({"title":"题","author":"佚名","paragraphs":["甲","乙"],"stanza_breaks":[1]})).contains("stanza_breaks"));
+        assert_eq!(
+            err(serde_json::json!({"title":"题","author":"佚名","paragraphs":["字".repeat(MAX_DOC_CHARS + 1)]})),
+            "内容过长"
+        );
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn import_only_required_fields_uses_defaults() {
+        let conn = test_conn();
+        let json = r#"{"title":"无题","author":"佚名","paragraphs":["正文"]}"#;
+        let doc = import_user_doc_json(&conn, json).unwrap();
+        assert_eq!(doc.category.as_deref(), Some("prose"), "缺省 category = prose");
+        assert!(doc.annotations.is_empty());
+        assert_eq!(doc.subtitle, None);
+        assert_eq!(doc.source_reference, None);
+    }
+
+    #[test]
+    fn import_reads_file_and_reports_read_failure() {
+        let conn = test_conn();
+        let path = std::env::temp_dir().join(format!("{}.json", gen_id("import_test")));
+        std::fs::write(&path, IMPORT_JSON).unwrap();
+        let doc = import_user_doc_from_path(&conn, path.to_str().unwrap()).unwrap();
+        assert_eq!(doc.title, "记承天寺夜游");
+        std::fs::remove_file(&path).unwrap();
+
+        let e = import_user_doc_from_path(&conn, "/nonexistent/cundu.json").unwrap_err();
+        assert!(e.starts_with("读取文件失败"), "{e}");
     }
 }

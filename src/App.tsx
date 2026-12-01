@@ -24,27 +24,27 @@ const PARALLEL_SPEED_PX_MS = 0.55;
 const FLICK_SPEED_PX_MS = 1.2;
 
 /**
- * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6）：
- * category="prose" 保证左对齐不居中，annotations 恒空（无注疏），
- * preface/postscript/stanza_breaks 无值（不显示底本信息），
- * _computed 取 user_docs 预计算字段，阅读时长同 ETL 口径（350 字/分钟，封顶 15）。
+ * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6 / add-user-doc-import D4）：
+ * 导入的扩展字段（注疏/旁文/底本/体裁）非 null 就透传，null（旧粘贴行）回落原先默认
+ * （category="prose" 左对齐、annotations=[]、旁文 null），_computed 取预计算字段，
+ * 阅读时长同 ETL 口径（350 字/分钟，封顶 15）。
  */
 function userDocToWork(doc: UserDocDto): Work {
   return {
     id: doc.id,
     title: doc.title,
-    subtitle: null,
+    subtitle: doc.subtitle,
     author: doc.author,
-    era_or_period: null,
-    translator: null,
-    category: "prose",
-    preface: null,
+    era_or_period: doc.era_or_period,
+    translator: doc.translator,
+    category: doc.category ?? "prose",
+    preface: doc.preface,
     paragraphs: doc.paragraphs,
-    stanza_breaks: null,
-    postscript: null,
+    stanza_breaks: doc.stanza_breaks,
+    postscript: doc.postscript,
     estimated_read_minutes: Math.max(1, Math.min(15, Math.ceil(doc.char_count / 350))),
-    annotations: [],
-    source_reference: "",
+    annotations: doc.annotations ?? [],
+    source_reference: doc.source_reference ?? "",
     rights_status: "original",
     _computed: {
       char_count: doc.char_count,

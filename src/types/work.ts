@@ -22,23 +22,35 @@ export interface Annotation {
  * snake_case 透传，不做命名转换。
  */
 
-/** get_user_doc / create_user_doc 返回的完整 DTO */
+/** get_user_doc / create_user_doc / import_user_doc 返回的完整 DTO
+ *  导入扩展列（change add-user-doc-import）在旧粘贴行上为 null，渲染层回落默认。 */
 export interface UserDocDto {
   id: string;
   title: string;
+  subtitle: string | null;
   author: string;
+  era_or_period: string | null;
+  translator: string | null;
+  category: Category | null;
+  preface: string | null;
   paragraphs: string[];
+  stanza_breaks: number[] | null;
+  postscript: string | null;
+  annotations: Annotation[];
+  source_type: string | null;
+  source_reference: string | null;
   char_count: number;
   layout_tier: LayoutTier;
   target_width_px: number;
   created_at: string;
 }
 
-/** list_user_docs 摘要（「我的」与添加自存文字选择器） */
+/** list_user_docs 摘要（「我的」与添加自存文字选择器）；category 旧行回落 "prose" */
 export interface UserDocSummaryDto {
   id: string;
   title: string;
   author: string;
+  category: Category;
   char_count: number;
   layout_tier: LayoutTier;
   created_at: string;

@@ -15,6 +15,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { homeDir, join } from "@tauri-apps/api/path";
+import { open } from "@tauri-apps/plugin-dialog";
 import { debug } from "@tauri-apps/plugin-log";
 import { InkProvider, useInk } from "@/lib/ink/react";
 import { metaDividerRecipe } from "@/lib/ink/recipes/cundu-ink";
@@ -449,6 +451,8 @@ function CollectionDetail({
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pasting, setPasting] = useState(false);
+  /** 导入 JSON（change add-user-doc-import）：读取解析中禁点，文案「导入中…」 */
+  const [importing, setImporting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(collection.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -504,6 +508,30 @@ function CollectionDetail({
       })
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(false));
+  };
+
+  /** 导入 JSON 文件：文件选择器取路径 → Rust 读取/校验/落库（用户取消时静默 no-op） */
+  const importDoc = async () => {
+    if (importing) return;
+    setImporting(true);
+    setError(null);
+    try {
+      // skill 默认产出目录（design D8）
+      const defaultPath = await join(await homeDir(), "Documents", "藏书册导入");
+      const path = await open({
+        multiple: false,
+        directory: false,
+        defaultPath,
+        filters: [{ name: "导入 JSON", extensions: ["json"] }],
+      });
+      if (!path) return;
+      await invoke("import_user_doc", { path });
+      loadItems();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setImporting(false);
+    }
   };
 
   const rename = () => {
@@ -630,7 +658,7 @@ function CollectionDetail({
 
       {error && <ErrorHint text={error} />}
 
-      {/* 添加入口：自建合集可加策展作品与自存文字；「我的」可粘贴新文字 */}
+      {/* 添加入口：自建合集可加策展作品与自存文字；「我的」可粘贴新文字 / 导入 JSON */}
       {(editable || isMine) && (
         <div className="flex shrink-0 items-center gap-2">
           {editable && (
@@ -643,16 +671,26 @@ function CollectionDetail({
             </button>
           )}
           {isMine && (
-            <button
-              type="button"
-              onClick={() => {
-                setPasting((v) => !v);
-                setPickerOpen(false);
-              }}
-              className={BTN_CLASS}
-            >
-              {pasting ? "收起粘贴" : "粘贴新文字"}
-            </button>
+            <Fragment>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasting((v) => !v);
+                  setPickerOpen(false);
+                }}
+                className={BTN_CLASS}
+              >
+                {pasting ? "收起粘贴" : "粘贴新文字"}
+              </button>
+              <button
+                type="button"
+                disabled={importing}
+                onClick={importDoc}
+                className={BTN_CLASS}
+              >
+                {importing ? "导入中…" : "导入文件"}
+              </button>
+            </Fragment>
           )}
         </div>
       )}

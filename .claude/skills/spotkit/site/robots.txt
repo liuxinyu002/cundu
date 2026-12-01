@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://getspotkit.vercel.app/sitemap.xml
