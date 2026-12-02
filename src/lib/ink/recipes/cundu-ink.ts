@@ -95,7 +95,9 @@ export const annotUnderlineRecipe = defineRecipe({
   draw(ink, { w, h }) {
     const r = ink.next("annot");
     ink.layer("rest", () => {
-      const y = h - 2.5;
+      // 宿主已被 AnchoredTerm 收缩到字面 em box（inline-block + lineHeight:1），
+      // 基线约在 0.8h 处：h - 1.5 落在基线下方 1.3px 左右，贴近字底而不是行盒底。
+      const y = h - 1.5;
       const dash = r.range(3.2, 4.2);
       const gap = r.range(2.2, 3.0);
       let x = 0.6;

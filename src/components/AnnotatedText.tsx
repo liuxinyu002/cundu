@@ -132,7 +132,10 @@ export function AnnotatedText({
   );
 }
 
-/** 注疏词条 span：手绘朱砂虚线 + 悬停气泡；文本选区不受影响（user-select 继承正文） */
+/** 注疏词条 span：手绘朱砂虚线 + 悬停气泡；文本选区不受影响（user-select 继承正文）。
+ *  下划线宿主用 inline-block + lineHeight:1 让画布只包住字面（em box），
+ *  否则内联 span 的 offsetHeight = 整行行盒高（含上下半行距），
+ *  recipe 里 `y = h - …` 会顺着行盒底部越沉越下——这正是「波浪线过度下移」的根因。 */
 function AnchoredTerm({ segment }: { segment: Segment }) {
   const { ann, seed } = segment.anchor!;
   const { hostRef, hostProps, node } = useInk({
@@ -143,7 +146,12 @@ function AnchoredTerm({ segment }: { segment: Segment }) {
   });
   return (
     <AnnotationBubble ann={ann}>
-      <span ref={hostRef} {...hostProps} className="isolate cursor-help" style={{ position: "relative" }}>
+      <span
+        ref={hostRef}
+        {...hostProps}
+        className="isolate inline-block cursor-help"
+        style={{ position: "relative", lineHeight: 1 }}
+      >
         {node}
         {segment.text}
       </span>
