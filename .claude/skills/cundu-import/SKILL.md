@@ -93,6 +93,9 @@ python3 <skill>/scripts/clean_source.py <源文件> --out /tmp/clean.txt --drop 
 整本书切篇：篇界 = 短行篇名 + 下一行英文原名 + 后续 `Q．`；`* * *` 分隔线辅助定位。
 切完出清单让用户圈定（铁律 6），不要一次性灌进库。
 
+**切书产出口径**：书名统一填 `series`（每篇一致，全角/半角与空格也不要有差异，
+否则列表分组断裂），篇界顺序填 `sort_key`（1..N）；单篇导入则两者都省略（= null）。
+
 ## 3. 元信息与正文
 
 | 字段 | 口径 |
@@ -104,6 +107,8 @@ python3 <skill>/scripts/clean_source.py <源文件> --out /tmp/clean.txt --drop 
 | `translator` | 译者，无则 `null` |
 | `category` | `poem` / `prose` / `story`。诗/词/曲 → `poem`（居中 + 分阕星标 + 联句同行）；古文/散文/随笔/评论/现代白话文 → `prose`（左对齐）；小说/叙事故事 → `story`。**拿不准用 `prose`** |
 | `paragraphs` | 正文段落数组，≥1 段，逐字 |
+| `series` | 系列名/书名（≤200 字）。切书导入时填书名，单篇为 `null` |
+| `sort_key` | 组内序号（整数，1..N，与篇界顺序一致）。单篇为 `null` |
 
 ## 4. 拆分段落
 
@@ -143,7 +148,7 @@ python3 <skill>/scripts/validate_import.py <json 路径>
 
 两部分：
 
-- **契约（硬门禁）**：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字 —— 与 App 端 `import_user_doc` 同口径。
+- **契约（硬门禁）**：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/系列与序号 —— 与 App 端 `import_user_doc` 同口径。
 - **格式体检（硬门禁 + 提示）**：正文残留脚注编号 → ✗ 直接失败；≤10 字段占比、重复 ≥3 次短行、
   最长段、首尾段预览 → ⚠ 提示，**必须写进第 9 步汇报**。
 

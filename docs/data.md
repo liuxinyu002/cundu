@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS user_docs (
     annotations_json TEXT,                    -- JSON Array: Annotation[]（契约同 §6，导入时 Rust 校验锚定）
     source_type TEXT,                         -- 导入源类型（url / book / document / text）
     source_reference TEXT,                    -- 底本信息（卡片底部小字；URL 或版本）
+    series TEXT,                              -- 系列名/书名（≤200 字）；NULL = 单篇，不参与系列排序
+    sort_key INTEGER,                         -- 组内序号（切书时的篇界顺序 1..N）；NULL 排在该系列末尾
     char_count INTEGER NOT NULL,              -- 非空白字符数（含标点），与 ETL 同口径
     layout_tier TEXT NOT NULL CHECK(layout_tier IN ('S', 'M', 'L')),
     target_width_px INTEGER NOT NULL,         -- 310 | 376 | 400
@@ -243,12 +245,13 @@ CREATE TABLE IF NOT EXISTS collection_items (
 
 - **收藏为合集子集（轻量方案）**：收藏 = `user_work_state.is_favorite = 1` 的查询视图，不落 `collection_items` 行；S 键语义不变。
 - **删除语义**：删自建合集仅删合集与成员关系（作品/文字留存）；删自存文字在事务内级联清成员关系后删正文；`works` 只读。
+- **系列排序**（change `add-user-doc-ordering`）：「我的」（`db_list_collection_items` 的 `SYS_MINE` 分支与 `db_list_user_docs`）按 `(series IS NOT NULL) DESC, series ASC, (sort_key IS NULL) ASC, sort_key ASC, created_at DESC, rowid DESC`；自建合集按 `(d.series IS NOT NULL) DESC, d.series ASC, (d.sort_key IS NULL) ASC, d.sort_key ASC, ci.position ASC`。即带系列的条目成组排前、同系列按序号升序（空序号垫底），无系列条目（含策展作品）回落原排序。
 - **防御性硬上限**：正文 200,000 字，超出拒绝提交（不做业务性字数限制，不足 S/M/L 阈值时仅软提示）。
 - **阅读历史**：`list_history` = `works ⨝ user_work_state WHERE last_opened_at IS NOT NULL` **UNION ALL** `user_docs WHERE last_opened_at IS NOT NULL`，按打开时间倒序（未打开条目不入列）。记录时机是「打开」而非「滚动」——Tier S 短诗无滚动容器，若只靠 `save_scroll_progress` 永不入历史。**完成态**三条判据（共用 `MAX` 粘滞，不回退）：① Tier S（<60 字）打开即写 `read_completed=1`；② M/L 档正文高度未超出可视区（无需滚动，前端实测 `bodyNat ≤ avail`）时打开即写；③ 正文超出可视区时读到触底写入。**自存文字同口径**（change `add-user-doc-read`）：`user_docs.read_completed` 同为 `MAX` 粘滞，Tier S 打开即写、M/L 由前端 `save_user_doc_progress(id, scroll_top_px, read_completed?)` 在触底/一屏放得下时写 true；历史查询 `CASE WHEN layout_tier='S' THEN 1 ELSE COALESCE(read_completed,0) END`。**滚动位置**：自存文字同样经 `save_user_doc_progress` 实时落 `user_docs.scroll_top_px`，再次展开经 `get_user_doc_state` 回读恢复（内容不可编辑，无需内容哈希重置）。已在用的旧库由 `init()` 的 `ensure_column` 幂等补 `user_docs.last_opened_at`、`read_completed`、`scroll_top_px`。
 
 ### 5.2 自存文字导入契约（change `add-user-doc-import`，2026-12-01）
 
-「我的 → 导入文件」（`tauri-plugin-dialog` 选文件）→ IPC `import_user_doc(path)`：Rust 侧 `std::fs` 读文件 → 解析 JSON → 校验 → 计算 `char_count`/`layout_tier`/`target_width_px` → 落 `user_docs`（新旧共 21 列）。旧库由 `ensure_schema()` 幂等 `ensure_column` 补 12 列（10 列扩展 + `read_completed` + `scroll_top_px`），旧行 NULL，渲染层回落默认（`category="prose"`、无注疏/旁文/底本）。
+「我的 → 导入文件」（`tauri-plugin-dialog` 选文件）→ IPC `import_user_doc(path)`：Rust 侧 `std::fs` 读文件 → 解析 JSON → 校验 → 计算 `char_count`/`layout_tier`/`target_width_px` → 落 `user_docs`（新旧共 23 列）。旧库由 `ensure_schema()` 幂等 `ensure_column` 补 14 列（12 列扩展 + `read_completed` + `scroll_top_px`），旧行 NULL，渲染层回落默认（`category="prose"`、无注疏/旁文/底本、不参与系列排序）。
 
 JSON 形状（与 `docs/data.md` §6 `WorkCorpusSchema` 同源裁剪，无 `id`/`rights_status`/`_computed`）：
 
@@ -260,6 +263,8 @@ JSON 形状（与 `docs/data.md` §6 `WorkCorpusSchema` 同源裁剪，无 `id`/
 | `subtitle` / `era_or_period` / `translator` / `preface` / `postscript` | | 可选文本 |
 | `stanza_breaks` | | 索引 0 基，每条 < `paragraphs.length - 1` |
 | `source` | | `{type, reference, retrieved_at}`；仅 `type`/`reference` 落库（`retrieved_at` 不入库） |
+| `series` | | 系列名/书名，≤200 字；可空（`null`/空串 = 单篇，不参与系列排序） |
+| `sort_key` | | 组内序号，整数；可空（非整数拒绝导入） |
 | `annotations[]` | | 每条 `{target, paragraph_index, term, occurrence, phonetic, explanation}`：`target` ∈ `body`/`title`/`preface`；`body` 必带有效 `paragraph_index`；`term` 非空且在锚定文本（`body`=段文本 / `title`=`title + " " + subtitle` / `preface`=小序）中非重叠出现次数 ≥ `occurrence`；`explanation` 2–48 字 |
 
 任何一条不通过 → 整单拒绝，不产生半篇落库；错误信息指明第几条注疏/哪个字段。导入内容与本表其余行同策略：**仅存本地、不进 `works`/`daily_queue`、升级保留**。

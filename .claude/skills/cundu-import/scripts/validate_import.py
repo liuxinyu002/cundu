@@ -2,7 +2,7 @@
 """validate_import.py — 藏书册导入 JSON 自校验
 
 契约校验（硬门禁，与 App 端 import_user_doc 同口径）+ 格式体检。
-  硬门禁：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/正文残留脚注编号
+  硬门禁：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/正文残留脚注编号/系列与序号
   仅提示：≤10 字段占比、重复短行、逗号后的数字、最长段、首尾段预览
 
   python3 validate_import.py <json 路径>
@@ -61,6 +61,16 @@ def main(path):
     cat = (doc.get("category") or "prose").strip() or "prose"
     if cat not in CATEGORIES:
         fail(f"category 非法：{cat}")
+    series = doc.get("series")
+    if series is not None:
+        if not isinstance(series, str):
+            fail(f"series 需为字符串：{series!r}")
+        series = series.strip()
+        if len(series) > MAX_TITLE:
+            fail(f"系列名过长（{len(series)} > {MAX_TITLE}）")
+    sort_key = doc.get("sort_key")
+    if sort_key is not None and (not isinstance(sort_key, int) or isinstance(sort_key, bool)):
+        fail(f"sort_key 需为整数：{sort_key!r}")
     for b in doc.get("stanza_breaks") or []:
         if b < 0 or b >= len(paras) - 1:
             fail(f"stanza_breaks 索引 ({b}) 超出有效段落边界")

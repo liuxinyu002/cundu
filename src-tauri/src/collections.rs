@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS user_docs (
     target_width_px INTEGER NOT NULL,
     scroll_top_px REAL NOT NULL DEFAULT 0,
     read_completed INTEGER NOT NULL DEFAULT 0,
+    series TEXT,
+    sort_key INTEGER,
     created_at TEXT NOT NULL
 )"#;
 
@@ -78,6 +80,9 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
     ] {
         ensure_column(conn, "user_docs", column, decl)?;
     }
+    // change add-user-doc-ordering：系列名 + 组内序号，旧行 NULL（不参与系列排序）
+    ensure_column(conn, "user_docs", "series", "TEXT")?;
+    ensure_column(conn, "user_docs", "sort_key", "INTEGER")?;
     Ok(())
 }
 
@@ -568,7 +573,10 @@ pub(crate) fn db_list_collection_items(
                 .prepare(
                     "SELECT 'user_doc', id, title, NULL, author, COALESCE(category, 'prose'),
                             char_count, layout_tier
-                     FROM user_docs ORDER BY created_at DESC, rowid DESC",
+                     FROM user_docs
+                     ORDER BY (series IS NOT NULL) DESC, series ASC,
+                              (sort_key IS NULL) ASC, sort_key ASC,
+                              created_at DESC, rowid DESC",
                 )
                 .map_err(|e| e.to_string())?;
             let rows = stmt
@@ -588,7 +596,9 @@ pub(crate) fn db_list_collection_items(
              LEFT JOIN works w ON ci.item_kind = 'work' AND w.id = ci.item_id
              LEFT JOIN user_docs d ON ci.item_kind = 'user_doc' AND d.id = ci.item_id
              WHERE ci.collection_id = ?1 AND (w.id IS NOT NULL OR d.id IS NOT NULL)
-             ORDER BY ci.position ASC"
+             ORDER BY (d.series IS NOT NULL) DESC, d.series ASC,
+                      (d.sort_key IS NULL) ASC, d.sort_key ASC,
+                      ci.position ASC"
                 .to_string(),
             &[&id],
         ),
@@ -786,7 +796,10 @@ pub(crate) fn db_list_user_docs(conn: &Connection) -> Result<Vec<UserDocSummaryD
     let mut stmt = conn
         .prepare(
             "SELECT id, title, author, COALESCE(category, 'prose'), char_count, layout_tier, created_at
-             FROM user_docs ORDER BY created_at DESC, rowid DESC",
+             FROM user_docs
+             ORDER BY (series IS NOT NULL) DESC, series ASC,
+                      (sort_key IS NULL) ASC, sort_key ASC,
+                      created_at DESC, rowid DESC",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -871,6 +884,12 @@ struct ImportDoc {
     source: Option<ImportSource>,
     #[serde(default)]
     annotations: Vec<AnnotationDto>,
+    /// 系列名/书名（change add-user-doc-ordering），可空
+    #[serde(default)]
+    series: Option<String>,
+    /// 组内序号，可空；非整数由 serde 解析失败拒绝
+    #[serde(default)]
+    sort_key: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -896,6 +915,8 @@ struct ImportedDoc {
     annotations: Vec<AnnotationDto>,
     source_type: Option<String>,
     source_reference: Option<String>,
+    series: Option<String>,
+    sort_key: Option<i64>,
     char_count: i64,
     layout_tier: &'static str,
     target_width_px: i64,
@@ -1010,6 +1031,13 @@ fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
 
     let subtitle = trim_opt(doc.subtitle);
     let preface = trim_opt(doc.preface);
+    let series = trim_opt(doc.series);
+    if series
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > MAX_TITLE_CHARS)
+    {
+        return Err(format!("系列名过长（上限 {MAX_TITLE_CHARS} 字）"));
+    }
     let stanza_breaks = doc.stanza_breaks.filter(|v| !v.is_empty());
     if let Some(breaks) = &stanza_breaks {
         for brk in breaks {
@@ -1042,6 +1070,8 @@ fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
         annotations: doc.annotations,
         source_type: trim_opt(doc.source.as_ref().and_then(|s| s.r#type.clone())),
         source_reference: trim_opt(doc.source.as_ref().and_then(|s| s.reference.clone())),
+        series,
+        sort_key: doc.sort_key,
         char_count,
         layout_tier,
         target_width_px,
@@ -1065,8 +1095,10 @@ fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto
         "INSERT INTO user_docs
             (id, title, subtitle, author, era_or_period, translator, category, preface,
              paragraphs_json, stanza_breaks_json, postscript, annotations_json,
-             source_type, source_reference, char_count, layout_tier, target_width_px, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+             source_type, source_reference, series, sort_key, char_count, layout_tier,
+             target_width_px, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                 ?19, ?20)",
         params![
             id,
             doc.title,
@@ -1082,6 +1114,8 @@ fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto
             annotations_json,
             doc.source_type,
             doc.source_reference,
+            doc.series,
+            doc.sort_key,
             doc.char_count,
             doc.layout_tier,
             doc.target_width_px,
@@ -1719,6 +1753,33 @@ mod tests {
         ensure_schema(&conn).unwrap();
     }
 
+    #[test]
+    fn ensure_schema_adds_series_and_sort_key_columns() {
+        // 模拟已在用的旧库：user_docs 无 series / sort_key
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE user_docs (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
+                paragraphs_json TEXT NOT NULL, char_count INTEGER NOT NULL,
+                layout_tier TEXT NOT NULL, target_width_px INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+             );
+             INSERT INTO user_docs (id, title, author, paragraphs_json, char_count,
+                 layout_tier, target_width_px, created_at)
+             VALUES ('ud_old', '题', '佚名', '[\"正文\"]', 2, 'S', 310, '2026-11-30 00:00:00');",
+        )
+        .unwrap();
+        ensure_schema(&conn).unwrap();
+        let (series, sort_key): (Option<String>, Option<i64>) = conn
+            .query_row("SELECT series, sort_key FROM user_docs WHERE id = 'ud_old'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((series, sort_key), (None, None), "旧行两列为 NULL");
+        // 幂等：重复执行不报错
+        ensure_schema(&conn).unwrap();
+    }
+
     /* ---------------- 导入（change add-user-doc-import） ---------------- */
 
     const IMPORT_JSON: &str = r#"{
@@ -1890,5 +1951,135 @@ mod tests {
 
         let e = import_user_doc_from_path(&conn, "/nonexistent/cundu.json").unwrap_err();
         assert!(e.starts_with("读取文件失败"), "{e}");
+    }
+
+    /* ---------------- 系列与序号（change add-user-doc-ordering） ---------------- */
+
+    /// 按系列/序号导入一篇自存文字（正文 2 字 → Tier S），返回 id
+    fn import_ordered_doc(
+        conn: &Connection,
+        title: &str,
+        series: Option<&str>,
+        sort_key: Option<i64>,
+    ) -> String {
+        let json = serde_json::json!({
+            "title": title,
+            "author": "佚名",
+            "paragraphs": ["正文"],
+            "series": series,
+            "sort_key": sort_key,
+        });
+        import_user_doc_json(conn, &json.to_string()).unwrap().id
+    }
+
+    fn ordered_columns(conn: &Connection, id: &str) -> (Option<String>, Option<i64>) {
+        conn.query_row("SELECT series, sort_key FROM user_docs WHERE id = ?1", params![id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn import_persists_series_and_sort_key() {
+        let conn = test_conn();
+        let id = import_ordered_doc(&conn, "第一章", Some("  俞军产品方法论  "), Some(1));
+        assert_eq!(
+            ordered_columns(&conn, &id),
+            (Some("俞军产品方法论".to_string()), Some(1)),
+            "series 去除首尾空白后落库"
+        );
+        // 空白 series 归一为 NULL；缺省 sort_key 为 NULL
+        let blank = import_ordered_doc(&conn, "单篇", Some("   "), None);
+        assert_eq!(ordered_columns(&conn, &blank), (None, None));
+    }
+
+    #[test]
+    fn import_rejects_invalid_series_and_sort_key() {
+        let conn = test_conn();
+        let err = |v: serde_json::Value| import_user_doc_json(&conn, &v.to_string()).unwrap_err();
+
+        let e = err(serde_json::json!({
+            "title": "题", "author": "佚名", "paragraphs": ["正文"],
+            "series": "书".repeat(MAX_TITLE_CHARS + 1),
+        }));
+        assert!(e.contains("系列名过长"), "{e}");
+        let e = err(serde_json::json!({
+            "title": "题", "author": "佚名", "paragraphs": ["正文"],
+            "sort_key": "一",
+        }));
+        assert!(e.contains("JSON 解析失败"), "{e}");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "两类非法输入都不落库");
+    }
+
+    #[test]
+    fn mine_orders_series_before_created_at() {
+        let conn = test_conn();
+        // 无系列两篇：显式拉开导入时间，验证时间倒序
+        let older = db_create_user_doc(&conn, "旧文", "佚名", "正文").unwrap();
+        let newer = db_create_user_doc(&conn, "新文", "佚名", "正文").unwrap();
+        conn.execute(
+            "UPDATE user_docs SET created_at = '2026-11-01 00:00:00' WHERE id = ?1",
+            params![older.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE user_docs SET created_at = '2026-11-02 00:00:00' WHERE id = ?1",
+            params![newer.id],
+        )
+        .unwrap();
+
+        // 两个系列：B 内有 sort_key 1/2 与一个缺序号；A 只一篇
+        let b2 = import_ordered_doc(&conn, "B二", Some("B书"), Some(2));
+        let b_null = import_ordered_doc(&conn, "B无序号", Some("B书"), None);
+        let b1 = import_ordered_doc(&conn, "B一", Some("B书"), Some(1));
+        let a1 = import_ordered_doc(&conn, "A一", Some("A书"), Some(1));
+
+        let expected = vec![a1, b1, b2, b_null, newer.id, older.id];
+        let mine: Vec<String> = db_list_collection_items(&conn, SYS_MINE)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.item_id)
+            .collect();
+        assert_eq!(
+            mine, expected,
+            "系列成组在前（组内按 sort_key 升序、空序号垫底），无系列按时间倒序"
+        );
+        let list: Vec<String> = db_list_user_docs(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(list, expected, "db_list_user_docs 与「我的」同序");
+    }
+
+    #[test]
+    fn user_collection_orders_series_before_position() {
+        let conn = test_conn();
+        let c = db_create_collection(&conn, "合").unwrap();
+        let ch2 = import_ordered_doc(&conn, "第二章", Some("书"), Some(2));
+        let ch1 = import_ordered_doc(&conn, "第一章", Some("书"), Some(1));
+        // 加入顺序：第二章 → 策展作品 → 第一章 → 无系列自存
+        db_add_to_collection(&conn, &c.id, "user_doc", &ch2).unwrap();
+        db_add_to_collection(&conn, &c.id, "work", "s1").unwrap();
+        db_add_to_collection(&conn, &c.id, "user_doc", &ch1).unwrap();
+        let plain = db_create_user_doc(&conn, "无系列", "佚名", "正文").unwrap();
+        db_add_to_collection(&conn, &c.id, "user_doc", &plain.id).unwrap();
+
+        let got: Vec<(String, String)> = db_list_collection_items(&conn, &c.id)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.item_kind, i.item_id))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("user_doc".to_string(), ch1),
+                ("user_doc".to_string(), ch2),
+                ("work".to_string(), "s1".to_string()),
+                ("user_doc".to_string(), plain.id),
+            ],
+            "书章节按书序在前，其余条目保持加入顺序"
+        );
     }
 }
