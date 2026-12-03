@@ -27,13 +27,15 @@ import { AnimatePresence, animate, motion, useMotionValue, usePresence, useReduc
 import { useDrag } from "@use-gesture/react";
 import { useInk } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { STRUCTURE_RULE } from "@/lib/text-marks";
 import { Sticker } from "@/components/ui/Sticker";
 import {
   cardFrameRecipe,
-  metaDividerRecipe,
   sealStampRecipe,
   stanzaStarRecipe,
 } from "@/lib/ink/recipes/cundu-ink";
+import { Squiggle } from "@/components/ui/squiggle";
 import { swipeCommit } from "../lib/gestures";
 import { devFlags } from "../config/dev";
 import { useLibrary } from "../stores/useLibrary";
@@ -682,12 +684,6 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
 /** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；title 注疏锚定 */
 const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work; fontSize?: number }>(
   function MetaBlock({ work, fontSize = 16 }, ref) {
-  const divider = useInk({
-    recipe: metaDividerRecipe,
-    params: {},
-    seed: `divider|${work.id}`,
-    pad: 3,
-  });
   const { titleSegs, subSegs } = splitTitleAnnotations(work);
   return (
     <div ref={ref} style={{ flex: "0 0 auto", paddingBottom: 10, marginBottom: 10 }}>
@@ -740,23 +736,24 @@ const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work; fontSize?: numb
           {work.translator ? `（${work.translator}）` : ""}
         </span>
       </div>
-      {/* 手绘分割线：host 需实高（h=0 时引擎 readSize 拿不到 box 不渲染）；SVG 绝对定位不参与布局 */}
-      <div
-        ref={divider.hostRef}
-        {...divider.hostProps}
-        className="isolate"
-        style={{ position: "relative", height: 3, marginTop: 8 }}
-      >
-        {divider.node}
-      </div>
+      {/* 手绘分割线：@looseleaf/squiggle（墨色波浪，DESIGN §6.2） */}
+      <Squiggle
+        kind="wavy"
+        tone="ink"
+        weight="fine"
+        seed={`divider|${work.id}`}
+        className="h-[3px] opacity-60"
+        style={{ marginTop: 8 }}
+      />
     </div>
   );
 });
 
 import { computePairedRows } from "@/lib/typography";
 
-/** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏）→ postscript（暖纸底块） */
-function BodyArea({
+/** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏/小标题）→ postscript（暖纸底块）。
+ *  export 仅为渲染单测（reading-structure.test.ts）。 */
+export function BodyArea({
   work,
   spec,
   scrollRootRef,
@@ -768,6 +765,7 @@ function BodyArea({
   bodyInnerRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const stanzaBreaks = new Set(work.stanza_breaks ?? []);
+  const headings = new Set(work.headings ?? []);
 
   // 联句同行：五言/七言等长偶数段，全档 fit-guard（S 档随 310px 宽自然解锁），
   // 守卫见 lib/typography.ts；段落 span 原样保留，注疏锚定零影响，只是两句并排一行。
@@ -777,6 +775,7 @@ function BodyArea({
     stanzaBreaks: work.stanza_breaks ?? [],
     fontPx: spec.fontSize,
     usableW: work._computed.target_width_px - spec.padX * 2 - 6,
+    headings: work.headings ?? [],
   });
   // 诗类正文居中（DESIGN §3.2）：小序/尾评/清言/故事不在此列
   const center = work.category === "poem";
@@ -785,6 +784,7 @@ function BodyArea({
     <AnnotatedText
       text={work.paragraphs[i]}
       annotations={work.annotations}
+      emphases={work.emphases ?? []}
       target="body"
       paragraphIndex={i}
       seedBase={`${work.id}|b${i}`}
@@ -823,26 +823,32 @@ function BodyArea({
               {stanzaBreaks.has(b) && <StanzaStar seedBase={`${work.id}|star${b}`} />}
             </React.Fragment>
           ))
-        : work.paragraphs.map((p, i) => (
-            <React.Fragment key={i}>
-              <p
-                style={{
-                  margin: 0,
-                  marginTop: i > 0 && stanzaBreaks.has(i - 1) ? 14 : undefined,
-                  textAlign: center ? "center" : undefined,
-                }}
-              >
-                <AnnotatedText
-                  text={p}
-                  annotations={work.annotations}
-                  target="body"
-                  paragraphIndex={i}
-                  seedBase={`${work.id}|b${i}`}
-                />
-              </p>
-              {stanzaBreaks.has(i) && <StanzaStar seedBase={`${work.id}|star${i}`} />}
-            </React.Fragment>
-          ))}
+        : work.paragraphs.map((_, i) => {
+            const isHeading = headings.has(i);
+            return (
+              <React.Fragment key={i}>
+                <p
+                  style={{
+                    margin: 0,
+                    marginTop: isHeading
+                      ? i > 0
+                        ? 12
+                        : undefined
+                      : i > 0 && stanzaBreaks.has(i - 1)
+                        ? 14
+                        : undefined,
+                    textAlign: center ? "center" : undefined,
+                    fontWeight: isHeading ? 600 : undefined,
+                    letterSpacing: isHeading ? "0.02em" : undefined,
+                  }}
+                >
+                  {renderPara(i)}
+                </p>
+                {isHeading && <HeadingDivider seedBase={`${work.id}|h${i}`} />}
+                {stanzaBreaks.has(i) && <StanzaStar seedBase={`${work.id}|star${i}`} />}
+              </React.Fragment>
+            );
+          })}
       {work.postscript && <PostscriptBlock work={work} />}
       {work.source_reference && <SourceReference text={work.source_reference} />}
     </div>
@@ -913,6 +919,12 @@ function SourceReference({ text }: { text: string }) {
       底本：{text}
     </div>
   );
+}
+
+/** 章内小标题下方分隔线：铅笔灰实笔（语义常量 STRUCTURE_RULE，DESIGN §6.2）。
+ *  笔性分层：实笔 = 结构分节，墨波浪 = 作者强调，朱虚线 = 读者批注。 */
+function HeadingDivider({ seedBase }: { seedBase: string }) {
+  return <Separator variant={STRUCTURE_RULE.variant} seed={seedBase} className="mt-1 mb-1.5" />;
 }
 
 /** 分阕朱砂微星标：14px 留白带中心的手绘小星（cundu-stanza-star） */

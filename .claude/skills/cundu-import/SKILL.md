@@ -1,6 +1,6 @@
 ---
 name: cundu-import
-description: 把网页文章或文本文档整理成藏书册「我的」可导入的 JSON（自存文字，可带注疏气泡、小序、尾评、底本信息），产出到 ~/Documents/藏书册导入/。用户给出 URL、文档路径、粘贴正文，或说「导入 / 剪藏 / 整理成导入 JSON」时使用。
+description: 把网页文章或文本文档整理成藏书册「我的」可导入的 JSON（自存文字，可带注疏气泡、小序、尾评、底本信息、章内小标题与行内强调），产出到 ~/Documents/藏书册导入/。用户给出 URL、文档路径、粘贴正文，或说「导入 / 剪藏 / 整理成导入 JSON」时使用。
 allowed-tools:
   - Read
   - Write
@@ -28,6 +28,7 @@ allowed-tools:
 
 1. **正文逐字来自源**：不改写、不缩写、不翻译、不补全残句。清洗只删非正文（导航/评论/
    版权页/目录/分隔线/脚注块/图注短行），且删掉的每一类都要计数、短行要逐条列给用户。
+   唯一的字符层改动是 markdown 强调标记（`**x**` / `*x*` → `x`），本体照抄并记入 `emphases`（§4.2）。
 2. **清洗在拆段之前，注疏在拆段之后**：注疏靠 `paragraph_index` 锚定段落，顺序错了气泡指错段。
 3. **注疏必须真实锚定**：`scripts/validate_import.py` 不过就不准写文件（App 端还会再拒一次）。
 4. **必填缺失先问用户**：`title` / `author` 拿不到就问，不要自行编造或塞「佚名」蒙混（用户明确同意除外）。
@@ -60,7 +61,7 @@ python3 <本 skill 目录>/scripts/clean_source.py <源文件> --report
 最长段与首尾段。**按报告做三件事**：
 
 1. 看各类删除样本，确认没有误删（尤其「脚注块」样本里不能是正文表格行）。
-2. 逐条判断短行：篇内小标题 / 图注 / 漫画台词 → 删；诗体短句、金句 → 保。
+2. 逐条判断短行：**篇内小标题 → 保留**（进 `paragraphs` 并记入 `headings`）；图注 / 漫画台词 / 页眉水印 → 删；诗体短句、金句 → 保。
 3. 判断目录候选：若样本是「篇名清单」→ `--drop`；若是正文表格 / 数据列表 → **不删**。
 
 确认后再产出：
@@ -107,6 +108,8 @@ python3 <skill>/scripts/clean_source.py <源文件> --out /tmp/clean.txt --drop 
 | `translator` | 译者，无则 `null` |
 | `category` | `poem` / `prose` / `story`。诗/词/曲 → `poem`（居中 + 分阕星标 + 联句同行）；古文/散文/随笔/评论/现代白话文 → `prose`（左对齐）；小说/叙事故事 → `story`。**拿不准用 `prose`** |
 | `paragraphs` | 正文段落数组，≥1 段，逐字 |
+| `headings` | 章内小标题所在的**段索引数组**（0 基，指向 `paragraphs`）。小标题段本身也是普通段落（参与字数与滚动）；无则 `null` |
+| `emphases` | 行内强调锚定数组，每条 `{ paragraph_index, term, occurrence }`（口径同注疏）；无则 `null` |
 | `series` | 系列名/书名（≤200 字）。切书导入时填书名，单篇为 `null` |
 | `sort_key` | 组内序号（整数，1..N，与篇界顺序一致）。单篇为 `null` |
 
@@ -117,6 +120,22 @@ python3 <skill>/scripts/clean_source.py <源文件> --out /tmp/clean.txt --drop 
 - 段落不留空串、不带首尾空白；清洗后若某段 ≤10 字且不是诗，回头查是不是漏删的标题/图注。
 - `stanza_breaks`：分阕/分节处的**段索引数组**（0 基，「第 N 段之后留白」），
   必须 `index < paragraphs.length - 1`；不分写 `null`。
+
+### 4.1 小标题（headings）
+
+- 源文里的篇内小标题（「一」「第一章 山月」「## 小节名」等）**不再删除**：独占一段写进 `paragraphs`，
+  并把该段索引记入 `headings`（如小标题是第 3 段 → `headings: [2]`）。
+- 多级标题**折叠为一级**：只记「是不是小标题」，不保留 `##` / `###` 层级。
+- markdown 的 `#` / `##` 前缀、HTML 的 `<h1-h3>` 标签本身不写进正文（只留标题文字）。
+- 无小标题的篇写 `null`（写 `[]` 也可以，App 视同无）。
+
+### 4.2 行内强调（emphases）
+
+- `**x**` 与 `*x*` **折叠为同一级强调**：正文只留纯 `x`（**剥除标记**），`x` 记一条
+  `{ "paragraph_index": 段号, "term": "x", "occurrence": 1 }`。
+- `term` 必须是剥除标记后的**原样子串**；同一段里同一个词第 N 次强调 → `occurrence: N`。
+- 斜体书名/外文词如果就是强调，照此处理；纯排版用的斜体（如英文刊名）也不特殊对待，统一按强调记。
+- 正文**不得残留** `**` / `*` 标记（validate_import.py 硬门禁）。
 
 ## 5. 旁文
 
@@ -148,7 +167,7 @@ python3 <skill>/scripts/validate_import.py <json 路径>
 
 两部分：
 
-- **契约（硬门禁）**：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/系列与序号 —— 与 App 端 `import_user_doc` 同口径。
+- **契约（硬门禁）**：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/系列与序号/**结构标记**（`headings` 段索引合法、`emphases` 锚定命中且 `occurrence` ≥ 1、正文无残留 `**` 标记）—— 与 App 端 `import_user_doc` 同口径。
 - **格式体检（硬门禁 + 提示）**：正文残留脚注编号 → ✗ 直接失败；≤10 字段占比、重复 ≥3 次短行、
   最长段、首尾段预览 → ⚠ 提示，**必须写进第 9 步汇报**。
 
@@ -174,6 +193,8 @@ python3 <skill>/scripts/validate_import.py <json 路径>
   "preface": "元丰六年，谪居黄州。",
   "paragraphs": ["元丰六年十月十二日夜，解衣欲睡，月色入户，欣然起行。", "庭下如积水空明，水中藻荇交横，盖竹柏影也。"],
   "stanza_breaks": null,
+  "headings": null,
+  "emphases": [{ "paragraph_index": 1, "term": "积水空明", "occurrence": 1 }],
   "postscript": "记游之小品，最见襟怀。",
   "source": { "type": "url", "reference": "https://example.com/ji-cheng-tian-si-ye-you", "retrieved_at": "2026-12-01" },
   "annotations": [
@@ -191,6 +212,7 @@ python3 <skill>/scripts/validate_import.py <json 路径>
 - 篇目：《X》（author，era/period，category）
 - 正文：N 段 / M 字 → 档位 Tier {S/M/L}
 - 清洗：分隔线 / 脚注块 / 脚注编号 / 删掉的短行 各多少条；删掉的短行逐条列出
+- 结构：小标题 N 段（索引 …）/ 强调 N 处（term …）；正文无残留 `**` 标记
 - 旁文：preface 有/无，postscript 有/无，底本 source.reference
 - 注疏 N 条：term1（音） / term2 / …
 - 体检：≤10 字段占比 / 重复短行 / 最长段（脚本 ⚠ 行原样带上）
@@ -202,7 +224,7 @@ python3 <skill>/scripts/validate_import.py <json 路径>
 
 - 正文抓不到 / 只有摘要且无法确认正文（不得用摘要冒充正文）
 - `title` 或 `author` 无法确定且用户未授权留空 / 填「佚名」
-- 清洗拿不准：短行到底是小标题/图注还是正文（漫画台词、独立成行的金句）
+- 清洗拿不准：短行到底是小标题/图注还是正文（小标题应保留进 `headings`；漫画台词、独立成行的金句视情况保留）
 - 目录候选里混着正文表格/列表（如数据表），删与不删影响内容
 - 短段占比 > 15% 或脚注编号清不干净：说明源格式超出已知模式，先报样本
 - 一次导 3 篇以上：先报清单（篇目 / 字数 / 档位预估 / 疑似噪声行数）

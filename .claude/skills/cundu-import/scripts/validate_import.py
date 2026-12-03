@@ -2,7 +2,8 @@
 """validate_import.py — 藏书册导入 JSON 自校验
 
 契约校验（硬门禁，与 App 端 import_user_doc 同口径）+ 格式体检。
-  硬门禁：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/正文残留脚注编号/系列与序号
+  硬门禁：必填/长度/枚举/分阕边界/注疏锚定/释义 2–48 字/正文残留脚注编号/系列与序号/
+         结构标记（headings 段索引、emphases 锚定、正文无残留 ** 标记）
   仅提示：≤10 字段占比、重复短行、逗号后的数字、最长段、首尾段预览
 
   python3 validate_import.py <json 路径>
@@ -75,6 +76,26 @@ def main(path):
         if b < 0 or b >= len(paras) - 1:
             fail(f"stanza_breaks 索引 ({b}) 超出有效段落边界")
 
+    # 结构标记（change add-text-marks）：小标题段索引合法 + 强调锚定命中
+    for i, idx in enumerate(doc.get("headings") or [], 1):
+        if not isinstance(idx, int) or isinstance(idx, bool) or not 0 <= idx < len(paras):
+            fail(f"第 {i} 个小标题段索引 ({idx!r}) 越界（0..{len(paras) - 1}）")
+    for i, em in enumerate(doc.get("emphases") or [], 1):
+        if not isinstance(em, dict):
+            fail(f"第 {i} 条强调需为对象：{em!r}")
+        term = str(em.get("term") or "")
+        occ = em.get("occurrence", 1)
+        if not term.strip():
+            fail(f"第 {i} 条强调 term 为空")
+        if not isinstance(occ, int) or isinstance(occ, bool) or occ < 1:
+            fail(f"第 {i} 条「{term}」occurrence 需为正整数")
+        idx = em.get("paragraph_index")
+        if not isinstance(idx, int) or isinstance(idx, bool) or not 0 <= idx < len(paras):
+            fail(f"第 {i} 条「{term}」paragraph_index ({idx!r}) 越界或缺失")
+        n = paras[idx].count(term)
+        if n < occ:
+            fail(f"第 {i} 条「{term}」在段 {idx} 中仅出现 {n} 次，无法锚定第 {occ} 次")
+
     sub, pre = (doc.get("subtitle") or ""), (doc.get("preface") or "")
     for i, ann in enumerate(doc.get("annotations") or [], 1):
         term, expl = ann.get("term") or "", ann.get("explanation") or ""
@@ -107,6 +128,13 @@ def main(path):
         i, m = bad[0]
         fail(f"正文残留脚注编号 {len(bad)} 处（如段[{i}]「…{m[0]}…」）——回第 2 步清洗")
 
+    leftover = [i for i, p in enumerate(paras) if "**" in p]
+    if leftover:
+        fail(
+            f"正文残留 ** 强调标记 {len(leftover)} 段（如段[{leftover[0]}]）"
+            "——回 §4.2 剥除标记并记入 emphases"
+        )
+
     notes = []
     if cat != "poem":
         short = [(i, p) for i, p in enumerate(paras) if len(p) <= 10]
@@ -131,7 +159,10 @@ def main(path):
     notes.append(f"最长段 {len(longest)} 字（首 {min(20, len(longest))} 字：{longest[:20]}）")
     notes.append(f"首段：{paras[0][:40]}｜尾段：{paras[-1][:40]}")
 
-    print(f"✓ 契约通过：{len(paras)} 段 / {chars} 字 / {len(doc.get('annotations') or [])} 条注疏")
+    print(
+        f"✓ 契约通过：{len(paras)} 段 / {chars} 字 / {len(doc.get('annotations') or [])} 条注疏"
+        f" / {len(doc.get('headings') or [])} 段小标题 / {len(doc.get('emphases') or [])} 处强调"
+    )
     for n in notes:
         print(f"⚠ 体检：{n}")
 

@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runRecipe, stableStringify, type Recipe, type RunRequest } from "@/lib/ink/recipes";
 import { tabsRecipe } from "@/lib/ink/recipes/tabs-ink";
+import { squiggleRecipe } from "@/lib/ink/recipes/squiggle-ink";
+import { separatorRecipe } from "@/lib/ink/recipes/separator-ink";
+import { underlineRecipe } from "@/lib/ink/recipes/underline-ink";
 import {
   CUNDU_RECIPES,
   cardFrameRecipe,
@@ -98,6 +101,71 @@ describe("ink determinism: 同 seed 同尺寸输出一致", () => {
   });
 });
 
+/* change add-text-marks：结构标记走 @looseleaf 原装组件（DESIGN §6.2 白名单扩充）。
+ *  - 小标题分隔线 = separator（pencil 实笔，高 1px 宿主，铅笔灰 = 结构分层）；
+ *  - 行内强调 = underline（wavy/ink/fine）；
+ *  - 卡片标题下与列表行间 = squiggle（wavy/ink/fine）；
+ *  - metaDivider 已迁移，不得回潮。 */
+describe("ink determinism: 结构标记组件（change add-text-marks）", () => {
+  it("separator 小标题分隔线：同 seed 同尺寸逐字节一致；换 seed 不同", () => {
+    const params = { variant: "pencil", orientation: "horizontal" } as const;
+    const a = run(separatorRecipe, "h|ud_1", 300, 1, params);
+    const b = run(separatorRecipe, "h|ud_1", 300, 1, params);
+    expect(a.parts).toEqual(b.parts);
+    expect(stableStringify(a.parts)).not.toEqual(
+      stableStringify(run(separatorRecipe, "h|ud_2", 300, 1, params).parts),
+    );
+  });
+
+  it("squiggle 标题下/列表行间分隔线：同 seed 同尺寸逐字节一致；换 seed 不同", () => {
+    const params = { kind: "wavy", orientation: "horizontal", tone: "ink", weight: "fine" } as const;
+    const a = run(squiggleRecipe, "h|ud_1", 300, 3, params);
+    const b = run(squiggleRecipe, "h|ud_1", 300, 3, params);
+    expect(a.parts).toEqual(b.parts);
+    expect(stableStringify(a.parts)).not.toEqual(stableStringify(run(squiggleRecipe, "h|ud_2", 300, 3, params).parts));
+  });
+
+  it("underline 行内强调：同 seed 同尺寸逐字节一致；换 seed 不同", () => {
+    const params = {
+      kind: "wavy",
+      tone: "ink",
+      weight: "fine",
+      fs: 16,
+      base: 14,
+      xh: 8,
+      cap: 12,
+      desc: 3,
+      ch: 20,
+      first: true,
+      last: true,
+      n: 1,
+    } as const;
+    const a = run(underlineRecipe, "em|积水空明", 80, 20, params);
+    const b = run(underlineRecipe, "em|积水空明", 80, 20, params);
+    expect(a.parts).toEqual(b.parts);
+    expect(stableStringify(a.parts)).not.toEqual(
+      stableStringify(run(underlineRecipe, "em|藻荇", 80, 20, params).parts),
+    );
+  });
+
+  it("CUNDU_RECIPES 不再含 metaDivider（已迁 @looseleaf/squiggle）", () => {
+    expect(Object.keys(CUNDU_RECIPES)).not.toContain("metaDividerRecipe");
+  });
+
+  it("文本标记只暴露 Cundu 语义，业务代码不得裸写 looseleaf 彩色笔名", () => {
+    const forbidden = /tone=["'](blue|red|green|orange|marker|pencil)["']/;
+    for (const [name, src] of [
+      ["AnnotatedText", annotatedTextSrc],
+      ["ReadingCard", readingCardSrc],
+    ] as const) {
+      expect(src, `${name} 不得裸写 tone`).not.toMatch(forbidden);
+    }
+    // 强调 = 墨波浪；结构 = 铅笔灰实线，均取自语义常量而非魔法值
+    expect(annotatedTextSrc).toContain("EMPHASIS_MARK");
+    expect(readingCardSrc).toContain("STRUCTURE_RULE");
+  });
+});
+
 /* 2026-11-27 藏书册窗口 UI 统一（操作者确认方案 v2）：防重装/误用回归。
  *  - 画笔色板残留（绿桌面/米色纸/橙 marker/蓝 focus/明黄系）必须被守护块压回 cr Token；
  *  - LibraryApp 必须绑定 tabs line 变体（朱砂运笔下划线），不得回退 default 变体的明黄填充；
@@ -105,6 +173,8 @@ describe("ink determinism: 同 seed 同尺寸输出一致", () => {
  *  - 原生窗口必须使用 Overlay 融合标题栏 + 隐藏原生标题。 */
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const libraryAppSrc = readFileSync(join(rootDir, "src/library/LibraryApp.tsx"), "utf-8");
+const annotatedTextSrc = readFileSync(join(rootDir, "src/components/AnnotatedText.tsx"), "utf-8");
+const readingCardSrc = readFileSync(join(rootDir, "src/components/ReadingCard.tsx"), "utf-8");
 const libraryWindowRs = readFileSync(join(rootDir, "src-tauri/src/library_window.rs"), "utf-8");
 
 describe("ink guard: 藏书册窗口规范绑定", () => {

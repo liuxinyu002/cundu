@@ -202,7 +202,9 @@
 4. **预绘制笔触显影交互（Pre-Drawn Stroke Reveal）**
    * 按钮与 Tab 的悬停/激活态不改变 DOM 盒模型尺寸，而是通过预绘制的手绘下划线或副笔触执行 `stroke-dashoffset` 运笔显影动画（`200ms cubic-bezier(0.22, 1, 0.36, 1)`），实现 100% 零重排（Zero-Reflow）。
 
-### 6.2 准入组件白名单与定制清单（仅限 7 个核心组件）
+### 6.2 准入组件白名单与定制清单（仅限 10 个核心组件）
+
+> **文本标记语义收口**：小标题/强调/批注的「规定颜色与组件」唯一事实来源是 `src/lib/text-marks.ts`（`STRUCTURE_RULE` / `EMPHASIS_MARK`），业务代码只准引用语义常量，**不得裸写 looseleaf 笔名**（`blue/red/green/orange/marker` 等）；`ink-guard` 守护此约束。
 
 | 组件名称 | 应用位置 | `@looseleaf` 定制与视觉规范 |
 | --- | --- | --- |
@@ -213,6 +215,9 @@
 | **`@looseleaf/command`** | 藏书册窗口 — 藏品快速检索 | 手绘双轨底线检索栏（`sheet={false}`：无底块/投影/渐变），聚焦态朱砂运笔下划线；支持按标题、词题、作者或朝代毫秒级过滤本地 SQLite 记录。 |
 | **`@looseleaf/radio-group`** | 二级面板 — 设置 Tab 单选控件（2026-11-11 增补） | 承载字号三档（紧凑/标准/舒展）、聚焦深度（轻/深）、贴边（左/右）；选中态朱砂运笔墨圈（`--cr-accent-cinnabar`），未选中态浅墨描边；安装后按第 5 节覆写 `--ll-*` 调校值。 |
 | **`@looseleaf/switch`** | 二级面板 — 设置 Tab 开关控件（2026-11-11 增补） | 承载手绘模式（Sketch/Calm）切换；激活态朱砂（`--cr-accent-cinnabar`）、关闭态浅墨；安装后按第 5 节覆写 `--ll-*` 调校值。 |
+| **`@looseleaf/underline`** | 主阅读卡片 — 行内强调（2026-12-03 增补，change add-text-marks） | `kind="wavy"`、`tone="ink"`、`weight="fine"`：墨色波浪下划线，跨行逐行跟随；`seed` 由 篇 id / 段索引 / 词条 派生，同锚点跨渲染逐字节一致；与注疏朱砂虚线下划线视觉分层（墨 = 作者强调，朱 = 读者批注），同段重叠时强调波浪线上移 2.5px 错位叠加。 |
+| **`@looseleaf/squiggle`** | 主阅读卡片 — 标题下分隔线 / 藏书册列表行间分隔线（2026-12-03 增补，change add-text-marks） | `kind="wavy"`、`tone="ink"`、`weight="fine"`，宿主高 3px；阅读卡片标题下与列表行间共用，列表侧以 `opacity-30`（≈ 标题侧 `opacity-60` 的一半）压低观感；替代原手写 `cundu-meta-divider` recipe（已移除）。小标题分隔线**不再**由 squiggle 承担。 |
+| **`@looseleaf/separator`** | 主阅读卡片 — 章内小标题分隔线（2026-12-04 增补） | `variant="pencil"`：铅笔灰（`--ll-pencil` → `--cr-ink-secondary`）**实笔**细线，宿主高 1px，`seed` 由 篇 id / 段索引 派生。笔性分层由此成立：实笔 = 结构分节，墨波浪 = 作者强调，朱虚线 = 读者批注，**不引入第三色**（冷色会与暖纸/朱砂相冲）。 |
 
 ### 6.3 三大强制避坑守则（Guardrails）
 

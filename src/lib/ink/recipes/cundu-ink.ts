@@ -57,33 +57,6 @@ export const cardFrameRecipe = defineRecipe<CardFrameParams>({
   },
 });
 
-/** 元信息下手绘分割线：一条带弧度的手绘细墨线。
- *  alpha：可选不透明度倍率（默认 1，与阅读卡片头部分割线完全一致；
- *  藏书册行间传 0.5 压低至 Head 分隔线一半，营造长列表疏朗呼吸感）。 */
-export const metaDividerRecipe = defineRecipe<{ alpha?: number }>({
-  id: "cundu-meta-divider",
-  kind: "meta-divider",
-  layers: ["rest"],
-  pad: 3,
-  draw(ink, { w }, p) {
-    const r = ink.next("divider");
-    const bow = r.range(0.5, 1.2);
-    ink.layer("rest", () => {
-      ink.group({ opacity: MAIN_INK_ALPHA * (p.alpha ?? 1) }, () => {
-        ink.stroke(
-          [
-            [1, 1.5 + r.gauss(0, 0.2)],
-            [w * 0.5, 1.5 - bow],
-            [w - 1, 1.5 + r.gauss(0, 0.2)],
-          ],
-          "ink.fine",
-          { width: 1, start: "soft", end: "soft", wobble: 0.35 },
-        );
-      });
-    });
-  },
-});
-
 /** 注疏虚线下划线：朱砂手绘短划段（DESIGN §3.2 虚线/微波浪）。
  * 画在 span box 底部（y ≈ h-2.5）：inline span 的 offsetHeight ≈ 字体 em 框，
  * 字形基线在 ~0.8h 处，底部才是字下位置（y=2 会飘到字上方，实测教训）。 */
@@ -199,7 +172,6 @@ export const bubbleFrameRecipe = defineRecipe({
 /* 供 Determinism 快照测试枚举 */
 export const CUNDU_RECIPES = {
   cardFrameRecipe,
-  metaDividerRecipe,
   annotUnderlineRecipe,
   stanzaStarRecipe,
   sealStampRecipe,

@@ -11,7 +11,7 @@ import {
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
-import { isUserDocId, type UserDocDto, type Work } from "./types/work";
+import { isUserDocId, userDocToWork, type UserDocDto, type Work } from "./types/work";
 import { EdgeDot } from "./components/EdgeDot";
 import { ReadingCard } from "./components/ReadingCard";
 
@@ -22,38 +22,6 @@ import { ReadingCard } from "./components/ReadingCard";
  */
 const PARALLEL_SPEED_PX_MS = 0.55;
 const FLICK_SPEED_PX_MS = 1.2;
-
-/**
- * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6 / add-user-doc-import D4）：
- * 导入的扩展字段（注疏/旁文/底本/体裁）非 null 就透传，null（旧粘贴行）回落原先默认
- * （category="prose" 左对齐、annotations=[]、旁文 null），_computed 取预计算字段，
- * 阅读时长同 ETL 口径（350 字/分钟，封顶 15）。
- */
-function userDocToWork(doc: UserDocDto): Work {
-  return {
-    id: doc.id,
-    title: doc.title,
-    subtitle: doc.subtitle,
-    author: doc.author,
-    era_or_period: doc.era_or_period,
-    translator: doc.translator,
-    category: doc.category ?? "prose",
-    preface: doc.preface,
-    paragraphs: doc.paragraphs,
-    stanza_breaks: doc.stanza_breaks,
-    postscript: doc.postscript,
-    estimated_read_minutes: Math.max(1, Math.min(15, Math.ceil(doc.char_count / 350))),
-    annotations: doc.annotations ?? [],
-    source_reference: doc.source_reference ?? "",
-    rights_status: "original",
-    _computed: {
-      char_count: doc.char_count,
-      layout_tier: doc.layout_tier,
-      target_width_px: doc.target_width_px,
-      content_hash: `ud:${doc.id}`,
-    },
-  };
-}
 
 export default function App() {
   const samples = useRef<{ x: number; y: number; t: number }[]>([]);

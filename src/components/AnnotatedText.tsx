@@ -15,13 +15,17 @@
 import { useMemo } from "react";
 import { useInk } from "@/lib/ink/react";
 import { annotUnderlineRecipe } from "@/lib/ink/recipes/cundu-ink";
-import type { Annotation, AnnotationTarget, Work } from "../types/work";
+import { Underline } from "@/components/ui/underline";
+import { EMPHASIS_MARK } from "@/lib/text-marks";
+import type { Annotation, AnnotationTarget, Emphasis, Work } from "../types/work";
 import { AnnotationBubble } from "./AnnotationBubble";
 
 interface Segment {
   text: string;
   /** 命中注疏时：携带完整 Annotation（气泡）与派生 seed（墨迹确定性） */
   anchor?: { ann: Annotation; seed: string };
+  /** 命中强调时：墨色波浪下划线与派生 seed（可与 anchor 重叠） */
+  emphasis?: { em: Emphasis; seed: string };
 }
 
 /** term 在 text 中的全部出现次数（非重叠） */
@@ -32,41 +36,83 @@ function countOccurrences(text: string, term: string): number {
   return n;
 }
 
-/** 切分单条文本为 [纯文本 | 锚点] 段序列（重叠锚点先到先得，后者跳过） */
+/** occurrence 第 N 次匹配（1-based）的起点；未命中返回 -1 */
+function matchStart(text: string, term: string, occurrence: number): number {
+  let from = -1;
+  for (let n = 0; n < occurrence; n++) {
+    from = text.indexOf(term, from + 1);
+    if (from === -1) break;
+  }
+  return from;
+}
+
+interface Range<T> {
+  item: T;
+  start: number;
+  end: number;
+}
+
+/** 切分单条文本为 [纯文本 | 锚点 | 强调] 段序列（注疏间重叠先到先得，
+ *  强调可与注疏重叠，两端各自携带以错位叠加渲染） */
 export function splitSegments(
   text: string,
   annotations: Annotation[],
   target: AnnotationTarget,
   paragraphIndex: number | null,
   seedBase: string,
+  emphases: Emphasis[] = [],
 ): Segment[] {
   if (!text) return [];
-  const anchors = annotations
-    .filter((a) => a.target === target && (a.paragraph_index ?? null) === (paragraphIndex ?? null))
-    .map((a) => {
-      // occurrence 第 N 次匹配（1-based）
-      let from = -1;
-      for (let n = 0; n < a.occurrence; n++) {
-        from = text.indexOf(a.term, from + 1);
-        if (from === -1) break;
-      }
-      return from === -1 ? null : { ann: a, start: from, end: from + a.term.length };
-    })
-    .filter((x): x is { ann: Annotation; start: number; end: number } => x !== null)
-    .sort((x, y) => x.start - y.start || x.ann.occurrence - y.ann.occurrence);
-
-  const out: Segment[] = [];
-  let cursor = 0;
-  for (const { ann, start, end } of anchors) {
-    if (start < cursor) continue; // 重叠跳过
-    if (start > cursor) out.push({ text: text.slice(cursor, start) });
-    out.push({
-      text: text.slice(start, end),
-      anchor: { ann, seed: `${seedBase}|${ann.term}|${ann.occurrence}` },
-    });
-    cursor = end;
+  const candidates: Range<Annotation>[] = [];
+  for (const a of annotations.filter(
+    (a) => a.target === target && (a.paragraph_index ?? null) === (paragraphIndex ?? null),
+  )) {
+    const start = matchStart(text, a.term, a.occurrence);
+    if (start === -1) continue;
+    candidates.push({ item: a, start, end: start + a.term.length });
   }
-  if (cursor < text.length) out.push({ text: text.slice(cursor) });
+  candidates.sort((x, y) => x.start - y.start || x.item.occurrence - y.item.occurrence);
+  const anchors: Range<Annotation>[] = [];
+  let cursor = 0;
+  for (const r of candidates) {
+    if (r.start < cursor) continue; // 注疏重叠先到先得，后者跳过
+    anchors.push(r);
+    cursor = r.end;
+  }
+
+  const marks: Range<Emphasis>[] = [];
+  for (const em of emphases) {
+    if ((em.paragraph_index ?? null) !== (paragraphIndex ?? null)) continue;
+    const start = matchStart(text, em.term, em.occurrence);
+    if (start === -1) continue;
+    marks.push({ item: em, start, end: start + em.term.length });
+  }
+
+  // 按所有边界切段：每段同时携带命中的注疏与强调，相邻同组合并
+  const cuts = new Set<number>([0, text.length]);
+  for (const r of [...anchors, ...marks]) {
+    cuts.add(r.start);
+    cuts.add(r.end);
+  }
+  const points = [...cuts].sort((x, y) => x - y);
+  const out: Segment[] = [];
+  for (let k = 0; k < points.length - 1; k++) {
+    const s = points[k];
+    const e = points[k + 1];
+    if (e <= s) continue;
+    const ann = anchors.find((r) => r.start <= s && r.end >= e)?.item;
+    const em = marks.find((r) => r.start <= s && r.end >= e)?.item;
+    const prev = out[out.length - 1];
+    if (prev && prev.anchor?.ann === ann && prev.emphasis?.em === em) {
+      prev.text += text.slice(s, e);
+      continue;
+    }
+    out.push({
+      text: text.slice(s, e),
+      ...(ann ? { anchor: { ann, seed: `${seedBase}|${ann.term}|${ann.occurrence}` } } : {}),
+      ...(em ? { emphasis: { em, seed: `${seedBase}|em|${em.term}|${em.occurrence}` } } : {}),
+    });
+  }
   return out;
 }
 
@@ -100,6 +146,7 @@ export function AnnotatedText({
   text,
   single,
   annotations,
+  emphases,
   target,
   paragraphIndex = null,
   seedBase,
@@ -108,6 +155,7 @@ export function AnnotatedText({
   /** 已切分的单段（title 元信息行内直接渲染） */
   single?: Segment;
   annotations?: Annotation[];
+  emphases?: Emphasis[];
   target?: AnnotationTarget;
   paragraphIndex?: number | null;
   seedBase?: string;
@@ -116,19 +164,42 @@ export function AnnotatedText({
     () =>
       single
         ? [single]
-        : splitSegments(text ?? "", annotations ?? [], target ?? "body", paragraphIndex ?? null, seedBase ?? ""),
-    [single, text, annotations, target, paragraphIndex, seedBase],
+        : splitSegments(
+            text ?? "",
+            annotations ?? [],
+            target ?? "body",
+            paragraphIndex ?? null,
+            seedBase ?? "",
+            emphases ?? [],
+          ),
+    [single, text, annotations, emphases, target, paragraphIndex, seedBase],
   );
   return (
     <>
       {segments.map((seg, i) =>
         seg.anchor ? (
           <AnchoredTerm key={i} segment={seg} />
+        ) : seg.emphasis ? (
+          <EmphasizedTerm key={i} segment={seg} />
         ) : (
           <span key={i}>{seg.text}</span>
         ),
       )}
     </>
+  );
+}
+
+/** 强调词条 span：墨色手绘波浪下划线（语义常量 EMPHASIS_MARK，DESIGN §6.2） */
+function EmphasizedTerm({ segment }: { segment: Segment }) {
+  return (
+    <Underline
+      kind={EMPHASIS_MARK.kind}
+      tone={EMPHASIS_MARK.tone}
+      weight={EMPHASIS_MARK.weight}
+      seed={segment.emphasis!.seed}
+    >
+      {segment.text}
+    </Underline>
   );
 }
 
@@ -153,7 +224,20 @@ function AnchoredTerm({ segment }: { segment: Segment }) {
         style={{ position: "relative", lineHeight: 1 }}
       >
         {node}
-        {segment.text}
+        {segment.emphasis ? (
+          // 强调与注疏重叠：波浪线整体上移 2.5px，压在朱砂虚线上方错位叠加（design D6）
+          <Underline
+            kind={EMPHASIS_MARK.kind}
+            tone={EMPHASIS_MARK.tone}
+            weight={EMPHASIS_MARK.weight}
+            seed={segment.emphasis.seed}
+            className="[&>svg]:-translate-y-[2.5px]"
+          >
+            {segment.text}
+          </Underline>
+        ) : (
+          segment.text
+        )}
       </span>
     </AnnotationBubble>
   );

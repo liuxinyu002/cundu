@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS user_docs (
     read_completed INTEGER NOT NULL DEFAULT 0,
     series TEXT,
     sort_key INTEGER,
+    headings_json TEXT,
+    emphases_json TEXT,
     created_at TEXT NOT NULL
 )"#;
 
@@ -83,6 +85,9 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), String> {
     // change add-user-doc-ordering：系列名 + 组内序号，旧行 NULL（不参与系列排序）
     ensure_column(conn, "user_docs", "series", "TEXT")?;
     ensure_column(conn, "user_docs", "sort_key", "INTEGER")?;
+    // change add-text-marks：小标题段索引 + 行内强调锚定，旧行 NULL（无结构标记）
+    ensure_column(conn, "user_docs", "headings_json", "TEXT")?;
+    ensure_column(conn, "user_docs", "emphases_json", "TEXT")?;
     Ok(())
 }
 
@@ -165,6 +170,16 @@ fn default_occurrence() -> i64 {
     1
 }
 
+/// 行内强调锚定（change add-text-marks）：复用注疏的 term/occurrence 机制
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmphasisDto {
+    #[serde(default)]
+    pub paragraph_index: Option<i64>,
+    pub term: String,
+    #[serde(default = "default_occurrence")]
+    pub occurrence: i64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct UserDocDto {
     pub id: String,
@@ -179,6 +194,10 @@ pub struct UserDocDto {
     pub stanza_breaks: Option<Vec<i64>>,
     pub postscript: Option<String>,
     pub annotations: Vec<AnnotationDto>,
+    /// 小标题段索引（0 基）；旧行 null = 无小标题
+    pub headings: Option<Vec<i64>>,
+    /// 行内强调锚定；旧行 null = 无强调
+    pub emphases: Option<Vec<EmphasisDto>>,
     pub source_type: Option<String>,
     pub source_reference: Option<String>,
     pub char_count: i64,
@@ -769,6 +788,8 @@ pub(crate) fn db_create_user_doc(
         stanza_breaks: None,
         postscript: None,
         annotations: Vec::new(),
+        headings: None,
+        emphases: None,
         source_type: None,
         source_reference: None,
         char_count,
@@ -827,7 +848,8 @@ pub(crate) fn db_get_user_doc(conn: &Connection, id: &str) -> Result<UserDocDto,
     conn.query_row(
         "SELECT id, title, subtitle, author, era_or_period, translator, category, preface,
                 paragraphs_json, stanza_breaks_json, postscript, annotations_json,
-                source_type, source_reference, char_count, layout_tier, target_width_px, created_at
+                source_type, source_reference, char_count, layout_tier, target_width_px, created_at,
+                headings_json, emphases_json
          FROM user_docs WHERE id = ?1",
         params![id],
         |r| {
@@ -851,6 +873,8 @@ pub(crate) fn db_get_user_doc(conn: &Connection, id: &str) -> Result<UserDocDto,
                 layout_tier: r.get(15)?,
                 target_width_px: r.get(16)?,
                 created_at: r.get(17)?,
+                headings: json_col(r.get(18)?),
+                emphases: json_col(r.get(19)?),
             })
         },
     )
@@ -884,6 +908,12 @@ struct ImportDoc {
     source: Option<ImportSource>,
     #[serde(default)]
     annotations: Vec<AnnotationDto>,
+    /// 小标题段索引（change add-text-marks），可空
+    #[serde(default)]
+    headings: Option<Vec<i64>>,
+    /// 行内强调锚定，可空（缺省或 null 均视为无强调）
+    #[serde(default)]
+    emphases: Option<Vec<EmphasisDto>>,
     /// 系列名/书名（change add-user-doc-ordering），可空
     #[serde(default)]
     series: Option<String>,
@@ -913,6 +943,8 @@ struct ImportedDoc {
     stanza_breaks: Option<Vec<i64>>,
     postscript: Option<String>,
     annotations: Vec<AnnotationDto>,
+    headings: Option<Vec<i64>>,
+    emphases: Vec<EmphasisDto>,
     source_type: Option<String>,
     source_reference: Option<String>,
     series: Option<String>,
@@ -988,6 +1020,45 @@ fn validate_annotations(
     Ok(())
 }
 
+/// 结构标记校验（change add-text-marks）：小标题段索引合法、强调锚定命中
+fn validate_text_marks(
+    headings: &Option<Vec<i64>>,
+    emphases: &[EmphasisDto],
+    paragraphs: &[String],
+) -> Result<(), String> {
+    for (i, idx) in headings.iter().flatten().enumerate() {
+        if usize::try_from(*idx).ok().is_none_or(|n| n >= paragraphs.len()) {
+            return Err(format!("第 {} 个小标题段索引 ({idx}) 越界", i + 1));
+        }
+    }
+    for (i, em) in emphases.iter().enumerate() {
+        let n = i + 1;
+        if em.term.trim().is_empty() {
+            return Err(format!("第 {n} 条强调的 term 为空"));
+        }
+        if em.occurrence < 1 {
+            return Err(format!("第 {n} 条强调「{}」的 occurrence 需为正整数", em.term));
+        }
+        let Some(idx) = em.paragraph_index else {
+            return Err(format!("第 {n} 条强调「{}」缺少 paragraph_index", em.term));
+        };
+        let Some(p) = usize::try_from(idx).ok().and_then(|i| paragraphs.get(i)) else {
+            return Err(format!(
+                "第 {n} 条强调「{}」的 paragraph_index ({idx}) 越界",
+                em.term
+            ));
+        };
+        let matches = p.matches(em.term.as_str()).count() as i64;
+        if matches < em.occurrence {
+            return Err(format!(
+                "第 {n} 条强调「{}」在段 {idx} 中仅出现 {matches} 次，无法锚定第 {} 次",
+                em.term, em.occurrence
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 必填/长度/枚举/分阕/注疏逐项校验，任一失败整单拒绝
 fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
     let title = doc.title.trim().to_string();
@@ -1055,6 +1126,13 @@ fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
         &paragraphs,
     )?;
 
+    let headings = doc.headings.filter(|v| !v.is_empty());
+    validate_text_marks(
+        &headings,
+        doc.emphases.as_deref().unwrap_or(&[]),
+        &paragraphs,
+    )?;
+
     let (layout_tier, target_width_px) = layout_tier_of(char_count);
     Ok(ImportedDoc {
         title,
@@ -1068,6 +1146,8 @@ fn validate_import(doc: ImportDoc) -> Result<ImportedDoc, String> {
         stanza_breaks,
         postscript: trim_opt(doc.postscript),
         annotations: doc.annotations,
+        headings,
+        emphases: doc.emphases.unwrap_or_default(),
         source_type: trim_opt(doc.source.as_ref().and_then(|s| s.r#type.clone())),
         source_reference: trim_opt(doc.source.as_ref().and_then(|s| s.reference.clone())),
         series,
@@ -1091,14 +1171,23 @@ fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto
     } else {
         Some(serde_json::to_string(&doc.annotations).map_err(|e| e.to_string())?)
     };
+    let headings_json = match &doc.headings {
+        Some(v) => Some(serde_json::to_string(v).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let emphases_json = if doc.emphases.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&doc.emphases).map_err(|e| e.to_string())?)
+    };
     conn.execute(
         "INSERT INTO user_docs
             (id, title, subtitle, author, era_or_period, translator, category, preface,
              paragraphs_json, stanza_breaks_json, postscript, annotations_json,
              source_type, source_reference, series, sort_key, char_count, layout_tier,
-             target_width_px, created_at)
+             target_width_px, created_at, headings_json, emphases_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19, ?20)",
+                 ?19, ?20, ?21, ?22)",
         params![
             id,
             doc.title,
@@ -1119,7 +1208,9 @@ fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto
             doc.char_count,
             doc.layout_tier,
             doc.target_width_px,
-            created_at
+            created_at,
+            headings_json,
+            emphases_json
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -1136,6 +1227,12 @@ fn insert_imported_doc(conn: &Connection, doc: ImportedDoc) -> Result<UserDocDto
         stanza_breaks: doc.stanza_breaks,
         postscript: doc.postscript,
         annotations: doc.annotations,
+        headings: doc.headings,
+        emphases: if doc.emphases.is_empty() {
+            None
+        } else {
+            Some(doc.emphases)
+        },
         source_type: doc.source_type,
         source_reference: doc.source_reference,
         char_count: doc.char_count,
@@ -1780,6 +1877,40 @@ mod tests {
         ensure_schema(&conn).unwrap();
     }
 
+    #[test]
+    fn ensure_schema_adds_headings_and_emphases_columns() {
+        // 模拟已在用的旧库：user_docs 无 headings_json / emphases_json
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE user_docs (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL,
+                paragraphs_json TEXT NOT NULL, char_count INTEGER NOT NULL,
+                layout_tier TEXT NOT NULL, target_width_px INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+             );
+             INSERT INTO user_docs (id, title, author, paragraphs_json, char_count,
+                 layout_tier, target_width_px, created_at)
+             VALUES ('ud_old', '题', '佚名', '[\"正文\"]', 2, 'S', 310, '2026-11-30 00:00:00');",
+        )
+        .unwrap();
+        ensure_schema(&conn).unwrap();
+        let (headings, emphases): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT headings_json, emphases_json FROM user_docs WHERE id = 'ud_old'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((headings, emphases), (None, None), "旧行两列为 NULL");
+        // 幂等：重复执行不报错
+        ensure_schema(&conn).unwrap();
+        // 新库建表即含两列（CREATE EXISTING 不补列，故 DDL 自带）
+        let fresh = test_conn();
+        let doc = db_get_user_doc(&fresh, &db_create_user_doc(&fresh, "题", "佚名", "正文").unwrap().id).unwrap();
+        assert_eq!(doc.headings, None);
+        assert!(doc.emphases.is_none());
+    }
+
     /* ---------------- 导入（change add-user-doc-import） ---------------- */
 
     const IMPORT_JSON: &str = r#"{
@@ -1823,6 +1954,82 @@ mod tests {
         assert_eq!(loaded.annotations[1].target, "title");
         assert_eq!(loaded.annotations[1].paragraph_index, None);
         assert_eq!(loaded.paragraphs, doc.paragraphs);
+    }
+
+    #[test]
+    fn import_persists_headings_and_emphases() {
+        let conn = test_conn();
+        let json = r#"{
+            "title": "记承天寺夜游",
+            "author": "苏轼",
+            "paragraphs": ["月色入户", "庭下如积水空明，水中藻荇交横。"],
+            "headings": [1],
+            "emphases": [
+                { "paragraph_index": 1, "term": "积水空明", "occurrence": 1 },
+                { "paragraph_index": 1, "term": "藻荇", "occurrence": 1 }
+            ]
+        }"#;
+        let doc = import_user_doc_json(&conn, json).unwrap();
+        assert_eq!(doc.headings.as_deref(), Some(&[1][..]));
+        assert_eq!(doc.emphases.as_ref().unwrap().len(), 2);
+
+        let loaded = db_get_user_doc(&conn, &doc.id).unwrap();
+        assert_eq!(loaded.headings.as_deref(), Some(&[1][..]));
+        let emphases = loaded.emphases.unwrap();
+        assert_eq!(emphases[0].paragraph_index, Some(1));
+        assert_eq!(emphases[0].term, "积水空明");
+        assert_eq!(emphases[0].occurrence, 1, "缺省 occurrence = 1");
+    }
+
+    #[test]
+    fn import_accepts_null_text_marks() {
+        // 回归：显式 "headings": null / "emphases": null 不得报解析失败
+        // （serde 的 default 只处理缺省，不处理 null）
+        let conn = test_conn();
+        let json = r#"{"title":"题","author":"佚名","paragraphs":["正文"],"headings":null,"emphases":null}"#;
+        let doc = import_user_doc_json(&conn, json).unwrap();
+        assert_eq!(doc.headings, None);
+        assert!(doc.emphases.is_none());
+        let loaded = db_get_user_doc(&conn, &doc.id).unwrap();
+        assert_eq!(loaded.headings, None);
+        assert!(loaded.emphases.is_none());
+    }
+
+    #[test]
+    fn import_rejects_broken_text_marks() {
+        let conn = test_conn();
+        let err = |v: serde_json::Value| import_user_doc_json(&conn, &v.to_string()).unwrap_err();
+        let base = |extra: serde_json::Value| {
+            let mut o = serde_json::json!({
+                "title": "记承天寺夜游",
+                "author": "苏轼",
+                "paragraphs": ["月色入户", "庭下如积水空明"]
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                o[k] = v.clone();
+            }
+            o
+        };
+
+        // 小标题段索引越界
+        let e = err(base(serde_json::json!({ "headings": [2] })));
+        assert!(e.contains("小标题段索引 (2) 越界"), "{e}");
+        let e = err(base(serde_json::json!({ "headings": [-1] })));
+        assert!(e.contains("越界"), "{e}");
+        // 强调锚定失败 / occurrence 非法 / term 为空 / 段索引越界或缺失
+        let e = err(base(serde_json::json!({ "emphases": [{ "paragraph_index": 1, "term": "积水空明", "occurrence": 2 }] })));
+        assert!(e.contains("仅出现 1 次"), "{e}");
+        let e = err(base(serde_json::json!({ "emphases": [{ "paragraph_index": 1, "term": "积水空明", "occurrence": 0 }] })));
+        assert!(e.contains("occurrence 需为正整数"), "{e}");
+        let e = err(base(serde_json::json!({ "emphases": [{ "paragraph_index": 1, "term": "  " }] })));
+        assert!(e.contains("term 为空"), "{e}");
+        let e = err(base(serde_json::json!({ "emphases": [{ "paragraph_index": 2, "term": "积水空明" }] })));
+        assert!(e.contains("paragraph_index (2) 越界"), "{e}");
+        let e = err(base(serde_json::json!({ "emphases": [{ "term": "积水空明" }] })));
+        assert!(e.contains("缺少 paragraph_index"), "{e}");
+        // 整单拒绝：不产生半篇落库
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
     }
 
     #[test]

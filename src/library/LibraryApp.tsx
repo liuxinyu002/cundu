@@ -18,8 +18,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { debug } from "@tauri-apps/plugin-log";
-import { InkProvider, useInk } from "@/lib/ink/react";
-import { metaDividerRecipe } from "@/lib/ink/recipes/cundu-ink";
+import { InkProvider } from "@/lib/ink/react";
+import { Squiggle } from "@/components/ui/squiggle";
 import { Icon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Command, CommandInput } from "@/components/ui/command";
@@ -117,24 +117,18 @@ function ReadDoneStamp() {
   );
 }
 
-/** 行间手绘分隔线（metaDividerRecipe alpha 0.5 轻档，疏朗呼吸感；仅渲染于列表项之间） */
+/** 行间手绘分隔线（@looseleaf/squiggle 墨色波浪；opacity-30 ≈ 阅读卡片标题分割线的一半，
+ *  疏朗呼吸感；仅渲染于列表项之间） */
 function RowDivider({ seedKey }: { seedKey: string }) {
-  const { hostRef, hostProps, node } = useInk({
-    recipe: metaDividerRecipe,
-    params: { alpha: 0.5 },
-    kind: "meta-divider",
-    seed: `row-divider|${seedKey}`,
-    pad: 3,
-  });
   return (
-    <div
-      ref={hostRef}
-      {...hostProps}
-      className="isolate"
-      style={{ position: "relative", height: 3, marginInline: 12 }}
-    >
-      {node}
-    </div>
+    <Squiggle
+      kind="wavy"
+      tone="ink"
+      weight="fine"
+      seed={`row-divider|${seedKey}`}
+      className="h-[3px] opacity-30"
+      style={{ marginInline: 12 }}
+    />
   );
 }
 

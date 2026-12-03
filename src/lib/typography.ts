@@ -15,6 +15,7 @@
  *      ③ 各段等长，且含标点长度 ∈ {6, 8}（五言/七言）
  *      ④ 联句行宽（段数×2×字号，全角字宽=字号）≤ 可用宽 − 4px 安全余量
  *      ⑤ stanza_breaks 不落在偶数索引（那会切在一联内部，星标无处安放）
+ *      ⑥ 无小标题段（change add-text-marks：分章小标题独占一行 + 分隔线）
  */
 
 export type PairRow = [number, number];
@@ -25,9 +26,11 @@ export function computePairedRows(opts: {
   stanzaBreaks: number[];
   fontPx: number;
   usableW: number;
+  headings?: number[];
 }): PairRow[] | null {
-  const { category, paragraphs, stanzaBreaks, fontPx, usableW } = opts;
+  const { category, paragraphs, stanzaBreaks, fontPx, usableW, headings = [] } = opts;
   if (category !== "poem") return null;
+  if (headings.length > 0) return null;
   const n = paragraphs.length;
   if (n < 2 || n % 2 !== 0) return null;
   const len = paragraphs[0].length;

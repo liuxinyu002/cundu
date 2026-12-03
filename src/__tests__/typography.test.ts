@@ -67,6 +67,16 @@ describe("computePairedRows", () => {
     expect(computePairedRows({ ...M, category: "poem", paragraphs: denggao, stanzaBreaks: [2] })).toBeNull();
   });
 
+  it("守卫：含小标题段（change add-text-marks）不配对——小标题独占一行 + 分隔线", () => {
+    expect(
+      computePairedRows({ ...M, category: "poem", paragraphs: denggao, stanzaBreaks: [], headings: [0] }),
+    ).toBeNull();
+    // 无 headings 时行为不变
+    expect(
+      computePairedRows({ ...M, category: "poem", paragraphs: denggao, stanzaBreaks: [], headings: [] }),
+    ).not.toBeNull();
+  });
+
   it("守卫：分阕星标落在奇数索引（联尾）允许配对", () => {
     expect(computePairedRows({ ...M, category: "poem", paragraphs: denggao, stanzaBreaks: [3] })).toHaveLength(4);
   });

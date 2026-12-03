@@ -22,6 +22,16 @@ export interface Annotation {
  * snake_case 透传，不做命名转换。
  */
 
+/**
+ * 行内强调锚定（change add-text-marks）：复用注疏的 term/occurrence 机制，
+ * 锚定段落内第 N 次出现（1 基，非重叠匹配）。
+ */
+export interface Emphasis {
+  paragraph_index: number | null;
+  term: string;
+  occurrence: number;
+}
+
 /** get_user_doc / create_user_doc / import_user_doc 返回的完整 DTO
  *  导入扩展列（change add-user-doc-import）在旧粘贴行上为 null，渲染层回落默认。 */
 export interface UserDocDto {
@@ -37,6 +47,10 @@ export interface UserDocDto {
   stanza_breaks: number[] | null;
   postscript: string | null;
   annotations: Annotation[];
+  /** 小标题段索引（change add-text-marks）；旧行 null = 无小标题 */
+  headings: number[] | null;
+  /** 行内强调锚定；旧行 null = 无强调 */
+  emphases: Emphasis[] | null;
   source_type: string | null;
   source_reference: string | null;
   char_count: number;
@@ -110,6 +124,10 @@ export interface Work {
   postscript: string | null;
   estimated_read_minutes: number;
   annotations: Annotation[];
+  /** 章内小标题段索引（自存文字才有；策展作品缺省不渲染） */
+  headings?: number[] | null;
+  /** 行内强调锚定（自存文字才有；策展作品缺省不渲染） */
+  emphases?: Emphasis[] | null;
   source_reference: string;
   rights_status: "public_domain" | "licensed" | "original";
   _computed: {
@@ -117,5 +135,39 @@ export interface Work {
     layout_tier: LayoutTier;
     target_width_px: number;
     content_hash: string;
+  };
+}
+
+/**
+ * 自存文字 → ReadingCard 认的 Work 形状（change add-collections D6 / add-user-doc-import D4）：
+ * 导入的扩展字段（注疏/旁文/底本/体裁/小标题/强调）非 null 就透传，null（旧粘贴行）回落原先默认
+ * （category="prose" 左对齐、annotations=[]、旁文 null），_computed 取预计算字段，
+ * 阅读时长同 ETL 口径（350 字/分钟，封顶 15）。
+ */
+export function userDocToWork(doc: UserDocDto): Work {
+  return {
+    id: doc.id,
+    title: doc.title,
+    subtitle: doc.subtitle,
+    author: doc.author,
+    era_or_period: doc.era_or_period,
+    translator: doc.translator,
+    category: doc.category ?? "prose",
+    preface: doc.preface,
+    paragraphs: doc.paragraphs,
+    stanza_breaks: doc.stanza_breaks,
+    postscript: doc.postscript,
+    estimated_read_minutes: Math.max(1, Math.min(15, Math.ceil(doc.char_count / 350))),
+    annotations: doc.annotations ?? [],
+    headings: doc.headings ?? null,
+    emphases: doc.emphases ?? null,
+    source_reference: doc.source_reference ?? "",
+    rights_status: "original",
+    _computed: {
+      char_count: doc.char_count,
+      layout_tier: doc.layout_tier,
+      target_width_px: doc.target_width_px,
+      content_hash: `ud:${doc.id}`,
+    },
   };
 }
