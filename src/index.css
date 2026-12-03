@@ -1372,3 +1372,23 @@ body,
     color: var(--ll-ink-you);
   }
 }
+/*
+ * 阅读面板交互反馈（change reading-experience-polish）
+ * 归位高亮：锚点段约 1s 暖色呼吸淡出（R3.2）。background-color 动画，零 Reflow。
+ */
+@keyframes cr-reopen-flash {
+  0% {
+    background-color: transparent;
+  }
+  22% {
+    /* 峰值：朱砂 26% alpha，浅暖但可感（原 12% 在暖纸上几乎不可察） */
+    background-color: rgba(217, 78, 52, 0.26);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.cr-reopen-flash {
+  animation: cr-reopen-flash 1s ease-out;
+  border-radius: 4px;
+}

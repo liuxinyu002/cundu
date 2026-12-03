@@ -163,6 +163,7 @@ describe("ink determinism: 结构标记组件（change add-text-marks）", () =>
     // 强调 = 墨波浪；结构 = 铅笔灰实线，均取自语义常量而非魔法值
     expect(annotatedTextSrc).toContain("EMPHASIS_MARK");
     expect(readingCardSrc).toContain("STRUCTURE_RULE");
+    expect(readingCardSrc).toContain("PROGRESS_MARK");
   });
 });
 
@@ -214,5 +215,15 @@ describe("ink guard: 藏书册窗口规范绑定", () => {
   it("library_window.rs 绑定 Overlay 融合标题栏 + 隐藏原生标题", () => {
     expect(libraryWindowRs).toContain("TitleBarStyle::Overlay");
     expect(libraryWindowRs).toContain(".hidden_title(true)");
+  });
+});
+
+/* change reading-experience-polish：归位高亮基准段（R3.2）的调用点守护。
+ * 视线落点必须用 ANCHOR_VIEWPORT_RATIO（视口顶部向下约 1/3），跳过顶部上一段残尾；
+ * 防止回退到视口最顶端（locateAnchor(boxes, viewRect.top)）而误闪到上一段。 */
+describe("ink guard: reading-experience-polish（归位高亮基准段）", () => {
+  it("ReadingCard.recordAnchor 传视线落点比例，不用视口最顶端", () => {
+    expect(readingCardSrc).toContain("ANCHOR_VIEWPORT_RATIO");
+    expect(readingCardSrc).not.toMatch(/locateAnchor\(\s*boxes\s*,\s*viewRect\.top\s*\)/);
   });
 });

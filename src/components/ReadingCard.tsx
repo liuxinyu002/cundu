@@ -28,7 +28,7 @@ import { useDrag } from "@use-gesture/react";
 import { useInk } from "@/lib/ink/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { STRUCTURE_RULE } from "@/lib/text-marks";
+import { STRUCTURE_RULE, PROGRESS_MARK } from "@/lib/text-marks";
 import { Sticker } from "@/components/ui/Sticker";
 import {
   cardFrameRecipe,
@@ -39,12 +39,14 @@ import { Squiggle } from "@/components/ui/squiggle";
 import { swipeCommit } from "../lib/gestures";
 import { devFlags } from "../config/dev";
 import { useLibrary } from "../stores/useLibrary";
-import { useReaderMachine, BUFFER_PX } from "../stores/useReaderMachine";
+import { useReaderMachine, BUFFER_PX, recordAnchorMemory, takeReopenFlash } from "../stores/useReaderMachine";
 import { useSettings, type FontScale } from "../stores/useSettings";
 import type { LayoutTier, Work } from "../types/work";
 import { isUserDocId } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 import { GestureHint } from "./GestureHint";
+import { computePairedRows } from "@/lib/typography";
+import { ANCHOR_VIEWPORT_RATIO, clampProgress, computeMask, isScrollable, locateAnchor } from "@/lib/reading-view";
 
 /** DESIGN §3.1 三档排印参数（2026-11-09 调参：字号统一 16，宽度来自 _computed.target_width_px 310/376/400） */
 const TIER_SPEC: Record<
@@ -441,6 +443,36 @@ function WorkBody({
   const bodyInnerRef = useRef<HTMLDivElement>(null);
   const scrollRootRef = useRef<HTMLDivElement>(null);
 
+  // 阅读进度（R1.3 分割线染色）：null = 不可滚动（S 档 / M 档单屏不染色）
+  const [progress, setProgress] = useState<number | null>(null);
+  // 当前阅读段（R3.2 归位高亮基准）：纯内存记录，不渲染任何竖线
+  const anchorIndexRef = useRef(-1);
+  // 隔时重开归位高亮（R3.2）：锚点段索引，切篇即随 WorkBody 重挂取消
+  const [flashIndex, setFlashIndex] = useState<number | null>(null);
+
+  /** 记录当前阅读段（R3.2 归位高亮基准）：取视口顶部往下约 1/3 的视线落点所在段
+   *  （而非视口最顶端——顶端常是上一段残尾，会导致归位高亮误闪到上一段）；
+   *  只写内存 anchorMemory，不渲染竖线。 */
+  const recordAnchor = () => {
+    const inner = bodyInnerRef.current;
+    const scroller =
+      scrollRootRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null;
+    if (!inner || !scroller || !isScrollable(scroller.scrollHeight - scroller.clientHeight)) return;
+    const paras = Array.from(inner.querySelectorAll<HTMLElement>("[data-pi]"));
+    if (paras.length === 0) return;
+    const viewRect = scroller.getBoundingClientRect();
+    const boxes = paras.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, height: r.height };
+    });
+    const i = locateAnchor(boxes, viewRect.top + viewRect.height * ANCHOR_VIEWPORT_RATIO);
+    if (i < 0) return;
+    const paraIndex = Number(paras[i].dataset.pi);
+    if (paraIndex === anchorIndexRef.current) return;
+    anchorIndexRef.current = paraIndex;
+    recordAnchorMemory(work.id, paraIndex, work._computed.content_hash);
+  };
+
   // P4：展开即拉取 user_work_state（收藏值 + 持久化滚动进度），每会话一次；
   // loadQueue 已预取，此处兜底异步完成后补恢复（若用户尚未滚动）
   useEffect(() => {
@@ -457,6 +489,21 @@ function WorkBody({
       itemId: work.id,
     }).catch((e) => console.error("mark_item_opened failed:", e));
   }, [phase, work.id]);
+
+  // 隔时重开归位（R3.2）：以机器「展开计数」为触发沿——收起动画在窗口失活/切 Space
+  // 时可能被 rAF 限流卡住，QueueCard 既不卸载也不重挂，相位订阅都可能漏；nonce 每次
+  // 真正展开 +1，WorkBody 无论是否重挂都能看到沿。首挂载（ref 初始 null）也覆盖。
+  const reopenNonce = useReaderMachine((s) => s.reopenNonce);
+  const lastReopenNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    const last = lastReopenNonceRef.current;
+    lastReopenNonceRef.current = reopenNonce;
+    if (last === reopenNonce) return;
+    const vp = scrollRootRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const top = vp ? vp.scrollTop : 0;
+    debug(`[reopen-effect] nonce=${reopenNonce} work=${work.id} top=${Math.round(top)}`);
+    setFlashIndex(takeReopenFlash(work.id, work._computed.content_hash, top));
+  }, [reopenNonce, work.id, work._computed.content_hash]);
 
   // 收藏印章闪现（FR-06 / DESIGN §6.2：仅按 S 收藏那一刻闪现，零 Chrome 不常驻）
   const fav = useLibrary((s) => s.states[work.id]?.isFavorite ?? false);
@@ -530,11 +577,32 @@ function WorkBody({
             const ok = !s2.savedHash || s2.savedHash === work._computed.content_hash;
             vp.scrollTop = ok ? s2.scrollTop : 0;
           });
+          /** 边缘遮罩（R1.1）+ 进度染色（R1.3）：两处共用同一次可滚动度量 */
+          const applyScrollView = () => {
+            const top = vp.scrollTop;
+            const maxScroll = vp.scrollHeight - vp.clientHeight;
+            // mask-image 需同时写 webkit 前缀（WKWebView）
+            const mask = computeMask(top, maxScroll);
+            vp.style.setProperty("-webkit-mask-image", mask ?? "");
+            vp.style.setProperty("mask-image", mask ?? "");
+            // 进度量化到 1%，避免逐帧重渲染
+            const p = isScrollable(maxScroll)
+              ? Math.round(clampProgress(top, maxScroll) * 100) / 100
+              : null;
+            setProgress((prev) => (prev === p ? prev : p));
+          };
+          // 首帧（恢复 scrollTop 之后）即上遮罩与进度，不等首次滚动
+          applyScrollView();
+          recordAnchor();
           const onScroll = () => {
             cancelAnimationFrame(raf);
             raf = requestAnimationFrame(() => {
               const top = vp.scrollTop;
               scrollMemory.set(work.id, top);
+              // 滚动保活（R2.4）：GRACE_EXIT 计时中滚动 → 重置收起计时
+              useReaderMachine.getState().pokeGrace();
+              applyScrollView();
+              recordAnchor();
               if (persistTimer !== null) clearTimeout(persistTimer);
               // debounce ~150ms 实时落库；触底判定 read_completed
               persistTimer = setTimeout(() => {
@@ -559,6 +627,7 @@ function WorkBody({
       }
     } else {
       onNaturalHeight(metaH + bodyNat + spec.padY * 2);
+      // 不可滚动档（S）：无遮罩/进度/锚点（门槛 maxScroll > 2 统一），归位闪也不触发（scrollTop 恒 0）
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [work.id, spec.fontSize, spec.scroll]);
@@ -590,9 +659,16 @@ function WorkBody({
             : {}),
         }}
       >
-        <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} />
+        <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} progress={progress} />
       </div>
-      <BodyArea work={work} spec={spec} scrollRootRef={scrollRootRef} bodyInnerRef={bodyInnerRef} />
+      <BodyArea
+        work={work}
+        spec={spec}
+        scrollRootRef={scrollRootRef}
+        bodyInnerRef={bodyInnerRef}
+        flashIndex={flashIndex}
+        onFlashEnd={() => setFlashIndex(null)}
+      />
       {sealOn && (
         <motion.div
           key={sealKey}
@@ -682,8 +758,11 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
 }
 
 /** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；title 注疏锚定 */
-const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work; fontSize?: number }>(
-  function MetaBlock({ work, fontSize = 16 }, ref) {
+const MetaBlock = React.forwardRef<
+  HTMLDivElement,
+  { work: Work; fontSize?: number; progress?: number | null }
+>(
+  function MetaBlock({ work, fontSize = 16, progress = null }, ref) {
   const { titleSegs, subSegs } = splitTitleAnnotations(work);
   return (
     <div ref={ref} style={{ flex: "0 0 auto", paddingBottom: 10, marginBottom: 10 }}>
@@ -736,20 +815,33 @@ const MetaBlock = React.forwardRef<HTMLDivElement, { work: Work; fontSize?: numb
           {work.translator ? `（${work.translator}）` : ""}
         </span>
       </div>
-      {/* 手绘分割线：@looseleaf/squiggle（墨色波浪，DESIGN §6.2） */}
-      <Squiggle
-        kind="wavy"
-        tone="ink"
-        weight="fine"
-        seed={`divider|${work.id}`}
-        className="h-[3px] opacity-60"
-        style={{ marginTop: 8 }}
-      />
+      {/* 手绘分割线：@looseleaf/squiggle（墨色波浪，DESIGN §6.2）。
+          进度染色（R1.3）：上层同 seed 同参叠一层朱砂红，按 scrollTop/maxScroll
+          以 clip-path 自左向右显形；不可滚动（S/M 单屏）时不渲染上层，保持原样 */}
+      <div style={{ position: "relative", height: 3, marginTop: 8 }}>
+        <Squiggle
+          kind="wavy"
+          tone="ink"
+          weight="fine"
+          seed={`divider|${work.id}`}
+          className="h-[3px] opacity-60"
+        />
+        {progress !== null && (
+          <Squiggle
+            {...PROGRESS_MARK}
+            seed={`divider|${work.id}`}
+            className="h-[3px]"
+            style={{
+              position: "absolute",
+              inset: 0,
+              clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 });
-
-import { computePairedRows } from "@/lib/typography";
 
 /** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏/小标题）→ postscript（暖纸底块）。
  *  export 仅为渲染单测（reading-structure.test.ts）。 */
@@ -758,11 +850,17 @@ export function BodyArea({
   spec,
   scrollRootRef,
   bodyInnerRef,
+  flashIndex = null,
+  onFlashEnd,
 }: {
   work: Work;
   spec: (typeof TIER_SPEC)[LayoutTier];
   scrollRootRef: React.RefObject<HTMLDivElement | null>;
   bodyInnerRef: React.RefObject<HTMLDivElement | null>;
+  /** 隔时重开归位高亮的段落索引（R3.2） */
+  flashIndex?: number | null;
+  /** 归位高亮动画结束回调（R3.2）：清空 flashIndex 以支持同段重播 */
+  onFlashEnd?: () => void;
 }) {
   const stanzaBreaks = new Set(work.stanza_breaks ?? []);
   const headings = new Set(work.headings ?? []);
@@ -791,6 +889,20 @@ export function BodyArea({
     />
   );
 
+  /** 段落宿主属性：data-pi 供归位段测位（R3.2），归位高亮只在目标段上 */
+  const paraProps = (pi: number) => ({
+    "data-pi": pi,
+    // 归位高亮（R3.2）：background-color 呼吸淡出，零 Reflow；
+    // 动画结束清空，保证同段落连续重开时 class 重加、CSS 动画重播（否则 React 同值跳过）
+    className: flashIndex === pi ? "cr-reopen-flash" : undefined,
+    onAnimationEnd:
+      flashIndex === pi && onFlashEnd
+        ? (e: React.AnimationEvent<HTMLParagraphElement>) => {
+            if (e.animationName === "cr-reopen-flash") onFlashEnd();
+          }
+        : undefined,
+  });
+
   const inner = (
     <div
       ref={bodyInnerRef}
@@ -809,6 +921,7 @@ export function BodyArea({
         ? pairedRows.map(([a, b], ri) => (
             <React.Fragment key={a}>
               <p
+                {...paraProps(a)}
                 style={{
                   margin: 0,
                   marginTop: ri > 0 && stanzaBreaks.has(a - 1) ? 14 : undefined,
@@ -828,6 +941,7 @@ export function BodyArea({
             return (
               <React.Fragment key={i}>
                 <p
+                  {...paraProps(i)}
                   style={{
                     margin: 0,
                     marginTop: isHeading
@@ -856,7 +970,10 @@ export function BodyArea({
 
   if (!spec.scroll) return inner;
   return (
-    <div ref={scrollRootRef} style={{ flex: "0 1 auto", minHeight: 0 }}>
+    <div
+      ref={scrollRootRef}
+      style={{ flex: "0 1 auto", minHeight: 0, position: "relative" }}
+    >
       <ScrollArea type="scroll" className="h-full">{inner}</ScrollArea>
     </div>
   );

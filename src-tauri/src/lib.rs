@@ -55,6 +55,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             panel::set_region,
+            panel::hide_cursor_until_move,
             db::get_today_queue,
             db::get_work,
             db::get_work_state,

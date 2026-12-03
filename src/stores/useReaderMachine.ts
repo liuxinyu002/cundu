@@ -11,6 +11,7 @@ import {
   type Edge,
   type Rect,
 } from "../lib/dock";
+import { shouldFlash } from "../lib/reading-view";
 
 /*
  * 核心状态机（DESIGN §2.1）：
@@ -31,6 +32,11 @@ export type { Edge, Rect };
 export const CHARGE_MS = 180;
 export const GRACE_MS = 600;
 
+/** 静止隐藏光标（change reading-experience-polish R2.3，D9）：指针静止阈值 */
+export const CURSOR_IDLE_MS = 2000;
+/** 隔时重开归位高亮（R3.2，D9）：收起超过 10 秒才算「隔时」（验证期缩短，原 3 分钟） */
+export const REOPEN_FLASH_THRESHOLD_MS = 10_000;
+
 // 停靠几何常量与镜像矩形计算上移至 lib/dock.ts（Phase 4 左右镜像），此处转出维持兼容
 export { BUFFER_PX, ENVELOPE, hotzoneRect };
 
@@ -41,6 +47,43 @@ let velocityGate: (() => boolean) | null = null;
 let forceDragEnd: (() => void) | null = null;
 /** 最近一次实测/预估的卡片原始矩形（expandRegionForBubble 并集基底） */
 let lastCardRect: Rect | null = null;
+
+/** 最近一次收起时刻（R3.2 归位判定；纯内存，进程重启即失 —— Non-Goal 不落库） */
+let lastCollapseAt: number | null = null;
+/** 各篇最近锚点段（workId → 段索引 + 内容指纹，用于切篇后指纹校验） */
+const anchorMemory = new Map<string, { paragraphIndex: number; contentHash: string }>();
+
+/** 记录锚点段（change reading-experience-polish R3.1 → R3.2 共用，内存级） */
+export function recordAnchorMemory(workId: string, paragraphIndex: number, contentHash: string) {
+  anchorMemory.set(workId, { paragraphIndex, contentHash });
+}
+
+/** 本次收起会话的归位判定缓存（stamp = lastCollapseAt）：同一会话内重复挂载
+ *  （StrictMode 双执行 / 字号切换）返回同一结论，不丢闪也不重复闪 */
+let reopenDecided: { stamp: number; workId: string; index: number | null } | null = null;
+
+/**
+ * 重开归位（R3.2）：收起超 10 秒 + 已读到中途 + 内容指纹一致才返回锚点段索引。
+ * 判定按「收起时刻」谓词缓存，切篇（workId 变）即自然不命中。
+ */
+export function takeReopenFlash(
+  workId: string,
+  contentHash: string,
+  scrollTop: number,
+): number | null {
+  const stamp = lastCollapseAt;
+  if (stamp === null) return null;
+  if (reopenDecided?.stamp !== stamp || reopenDecided.workId !== workId) {
+    const mem = anchorMemory.get(workId);
+    const fired = shouldFlash(stamp, Date.now(), scrollTop, REOPEN_FLASH_THRESHOLD_MS);
+    const index = fired && !!mem && mem.contentHash === contentHash ? mem.paragraphIndex : null;
+    reopenDecided = { stamp, workId, index };
+    debug(
+      `[reopen] ${index === null ? "skip" : "flash"} work=${workId} top=${Math.round(scrollTop)} fired=${fired} mem=${mem ? mem.paragraphIndex : "none"}`,
+    );
+  }
+  return reopenDecided.stamp === stamp ? reopenDecided.index : null;
+}
 
 function clearTimers() {
   if (chargeTimer !== null) {
@@ -68,6 +111,13 @@ interface ReaderMachine {
   rejected: boolean;
   /** 拖拽进行中（卡片切篇拖拽 / 微点位置拖拽）：抑制收起与蓄力，可交互区临时扩为全包络 */
   dragging: boolean;
+  /** 指针是否在卡片内（最近一次 region:enter/exit(card) 裁决；静止隐藏光标判定用） */
+  inCard: boolean;
+  /** 展开计数器（每次真正展开 +1）：归位高亮以它为触发沿，而不是相位订阅——
+   *  收起动画卡住时 WorkBody 不重挂也不见相位边沿，nonce 仍会变 */
+  reopenNonce: number;
+  /** 滚动保活（R2.4）：GRACE_EXIT 计时中滚动 → 重置收起计时 */
+  pokeGrace: () => void;
   enterRegion: (kind: RegionKind) => void;
   exitRegion: (kind: RegionKind) => void;
   expand: () => void;
@@ -106,6 +156,8 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
   queueIndex: 0,
   rejected: false,
   dragging: false,
+  inCard: false,
+  reopenNonce: 0,
   focusActive: false,
   /** [dev] 最近推送的 region 矩形（devFlags.showHotzoneRect 可视化用，不入持久化） */
   debugRect: null,
@@ -126,6 +178,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
         get().expand();
       }, CHARGE_MS);
     } else if (kind === "card") {
+      set({ inCard: true });
       if (phase === "GRACE_EXIT") {
         if (graceTimer !== null) {
           clearTimeout(graceTimer);
@@ -155,6 +208,7 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
         set({ rejected: false });
       }
     } else if (kind === "card") {
+      set({ inCard: false });
       // 拖拽跟手中光标越出窗口：webview 事件流断供（pointerup 收不到），
       // 借 Rust 全局 LeftMouseDragged 监听仍在评估的机会，强制结算拖拽（甩出即切篇）
       if (dragging) {
@@ -195,11 +249,14 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     pushRegion("card", rect);
     // 未读主推荐：展开即阅（P2 语义），Rust 侧落库
     if (queueIndex === 0) useLibrary.getState().markMainViewed();
-    set({ phase: "EXPANDED" });
+    set((s) => ({ phase: "EXPANDED", reopenNonce: s.reopenNonce + 1 }));
   },
 
   collapse: () => {
     clearTimers();
+    // 隔时重开归位高亮（R3.2）：记收起时刻，纯内存
+    lastCollapseAt = Date.now();
+    debug(`[machine] collapse stamp=${lastCollapseAt}`);
     // 聚焦依附阅读场景：卡片收起即退聚焦（FR-08）。Esc 链已在 App 层先行
     // 退出（此处 focusActive 已为 false，不重复 invoke）
     if (get().focusActive) {
@@ -207,6 +264,18 @@ export const useReaderMachine = create<ReaderMachine>()((set, get) => ({
     }
     set({ phase: "IDLE_DOT", rejected: false });
     pushRegion("hotzone", hotzoneRect(get().edge));
+  },
+
+  /** 滚动保活（R2.4）：仅在 GRACE_EXIT 且收起计时器活跃时重置 600ms，
+   *  不新建计时器（非 GRACE_EXIT 相位滚动不产生任何影响） */
+  pokeGrace: () => {
+    if (get().phase !== "GRACE_EXIT" || graceTimer === null) return;
+    clearTimeout(graceTimer);
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      get().collapse();
+    }, GRACE_MS);
+    debug(`[machine] pokeGrace reset GRACE_EXIT → ${GRACE_MS}ms`);
   },
 
   rejectCharge: () => {

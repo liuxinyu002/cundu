@@ -18,9 +18,13 @@
   --cr-accent-cinnabar-soft: rgba(217, 78, 52, 0.12);
 
   /* 4. 阴影与圆角 */
+  /* 紧致弥散（change reading-experience-polish R1.2）：最大 blur 14px（--cr-shadow-card 上限值）
+     + 1px 极细外轮廓，全部落在 16px 停靠缓冲带内 → 左右停靠时不被窗口边缘截断。
+     扩大篇幅请回到 DESIGN §5 重新拍板，勿单方面放大 blur。 */
   --cr-shadow-card:
-    0 14px 34px -4px rgba(20, 18, 16, 0.13),
-    0 2px 6px -1px rgba(20, 18, 16, 0.06);
+    0 4px 14px -3px rgba(20, 18, 16, 0.14),
+    0 1px 3px -1px rgba(20, 18, 16, 0.06),
+    0 0 0 1px rgba(20, 18, 16, 0.06);
   --cr-radius-dot: 999px;
   --cr-radius-card: 10px;
 

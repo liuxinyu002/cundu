@@ -143,9 +143,12 @@
   --cr-accent-cinnabar-soft: rgba(217, 78, 52, 0.12);
 
   /* 4. 阴影与圆角 */
-  --cr-shadow-card: 
-    0 14px 34px -4px rgba(20, 18, 16, 0.13),
-    0 2px 6px -1px rgba(20, 18, 16, 0.06);
+  /* 紧致弥散（change reading-experience-polish R1.2）：最大 blur 14px + 1px 极细外轮廓，
+     全部落在 16px 停靠缓冲带内 → 左右停靠时不被窗口边缘截断；扩大篇幅需重新拍板 */
+  --cr-shadow-card:
+    0 4px 14px -3px rgba(20, 18, 16, 0.14),
+    0 1px 3px -1px rgba(20, 18, 16, 0.06),
+    0 0 0 1px rgba(20, 18, 16, 0.06);
   --cr-radius-dot: 999px;
   --cr-radius-card: 10px;
 
@@ -216,7 +219,7 @@
 | **`@looseleaf/radio-group`** | 二级面板 — 设置 Tab 单选控件（2026-11-11 增补） | 承载字号三档（紧凑/标准/舒展）、聚焦深度（轻/深）、贴边（左/右）；选中态朱砂运笔墨圈（`--cr-accent-cinnabar`），未选中态浅墨描边；安装后按第 5 节覆写 `--ll-*` 调校值。 |
 | **`@looseleaf/switch`** | 二级面板 — 设置 Tab 开关控件（2026-11-11 增补） | 承载手绘模式（Sketch/Calm）切换；激活态朱砂（`--cr-accent-cinnabar`）、关闭态浅墨；安装后按第 5 节覆写 `--ll-*` 调校值。 |
 | **`@looseleaf/underline`** | 主阅读卡片 — 行内强调（2026-12-03 增补，change add-text-marks） | `kind="wavy"`、`tone="ink"`、`weight="fine"`：墨色波浪下划线，跨行逐行跟随；`seed` 由 篇 id / 段索引 / 词条 派生，同锚点跨渲染逐字节一致；与注疏朱砂虚线下划线视觉分层（墨 = 作者强调，朱 = 读者批注），同段重叠时强调波浪线上移 2.5px 错位叠加。 |
-| **`@looseleaf/squiggle`** | 主阅读卡片 — 标题下分隔线 / 藏书册列表行间分隔线（2026-12-03 增补，change add-text-marks） | `kind="wavy"`、`tone="ink"`、`weight="fine"`，宿主高 3px；阅读卡片标题下与列表行间共用，列表侧以 `opacity-30`（≈ 标题侧 `opacity-60` 的一半）压低观感；替代原手写 `cundu-meta-divider` recipe（已移除）。小标题分隔线**不再**由 squiggle 承担。 |
+| **`@looseleaf/squiggle`** | 主阅读卡片 — 标题下分隔线 / 藏书册列表行间分隔线（2026-12-03 增补，change add-text-marks） | `kind="wavy"`、`tone="ink"`、`weight="fine"`，宿主高 3px；阅读卡片标题下与列表行间共用，列表侧以 `opacity-30`（≈ 标题侧 `opacity-60` 的一半）压低观感；替代原手写 `cundu-meta-divider` recipe（已移除）。小标题分隔线**不再**由 squiggle 承担。<br>阅读进度染色（2026-12-04 增补，change reading-experience-polish R1.3）：标题下分隔线为**双层同 seed 同参**叠加——底层墨波浪 `opacity-60`，上层同几何朱砂红按 `scrollTop / maxScroll` 以 `clip-path: inset(0 (100%−p) 0 0)` 自左向右显形；2026-12-03 操作者拍板将已读染色改为朱砂红（与卡片印章 / 小序 / 折角同一色系），上层仅换 tone（`PROGRESS_MARK` 语义常量，不裸写 tone）。`maxScroll ≤ 2px`（S 档与 M 档单屏）不渲染上层，保持原样。 |
 | **`@looseleaf/separator`** | 主阅读卡片 — 章内小标题分隔线（2026-12-04 增补） | `variant="pencil"`：铅笔灰（`--ll-pencil` → `--cr-ink-secondary`）**实笔**细线，宿主高 1px，`seed` 由 篇 id / 段索引 派生。笔性分层由此成立：实笔 = 结构分节，墨波浪 = 作者强调，朱虚线 = 读者批注，**不引入第三色**（冷色会与暖纸/朱砂相冲）。 |
 
 ### 6.3 三大强制避坑守则（Guardrails）

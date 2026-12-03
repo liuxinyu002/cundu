@@ -20,6 +20,11 @@
 
 export type PairRow = [number, number];
 
+/* 阅读面板阈值（change reading-experience-polish D9：具名常量集中，不散落魔法数字） */
+
+/** 边缘淡出带宽（16–20px 区间中值，change reading-experience-polish R1.1） */
+export const MASK_FADE_PX = 18;
+
 export function computePairedRows(opts: {
   category: string;
   paragraphs: string[];

@@ -8,6 +8,7 @@ import {
   initRegionEvents,
   useReaderMachine,
   BUFFER_PX,
+  CURSOR_IDLE_MS,
 } from "./stores/useReaderMachine";
 import { devFlags } from "./config/dev";
 import { useSettings } from "./stores/useSettings";
@@ -194,6 +195,45 @@ export default function App() {
     return () => window.removeEventListener("mousemove", onMove);
   }, []);
 
+  // 静止隐藏光标（change reading-experience-polish R2.3）：2s 空闲计时，
+  // 仅展开态且指针在卡片内才 invoke；region:exit / collapse / PINNED 由
+  // 状态变化即时清计时。隐藏与恢复都由 NSCursor 语义完成（移动即恢复）。
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const arm = () => {
+      clear();
+      const m = useReaderMachine.getState();
+      if (m.phase !== "EXPANDED" || !m.inCard) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const s = useReaderMachine.getState();
+        if (s.phase !== "EXPANDED" || !s.inCard) return;
+        debug(`[cursor] hide invoke phase=${s.phase} inCard=${s.inCard}`);
+        invoke("hide_cursor_until_move").catch((e) =>
+          console.error("hide_cursor_until_move failed:", e),
+        );
+      }, CURSOR_IDLE_MS);
+    };
+    window.addEventListener("mousemove", arm, { passive: true });
+    // 相位/指针位置变化即重评：进入 EXPANDED 且指针在卡内重设计时，其余一律清计时
+    const unsub = useReaderMachine.subscribe((s, prev) => {
+      if (s.phase === prev.phase && s.inCard === prev.inCard) return;
+      if (s.phase === "EXPANDED" && s.inCard) arm();
+      else clear();
+    });
+    return () => {
+      window.removeEventListener("mousemove", arm);
+      unsub();
+      clear();
+    };
+  }, []);
+
   useEffect(() => {
     const favoriteCurrent = () => {
       const m = useReaderMachine.getState();
@@ -261,6 +301,8 @@ export default function App() {
     const SWIPE_THRESHOLD_PX = 30;
     const onWheel = (e: WheelEvent) => {
       const m = useReaderMachine.getState();
+      // 垂直滚动保活（R2.4）：内容已到边界仍在滚也重置收起计时（GRACE_EXIT 中生效）
+      if (Math.abs(e.deltaX) < Math.abs(e.deltaY) * 1.4) m.pokeGrace();
       if (m.phase !== "EXPANDED" && m.phase !== "PINNED") {
         debug(`[wheel] drop phase=${m.phase} dX=${e.deltaX}`);
         return;

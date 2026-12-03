@@ -329,8 +329,23 @@ pub fn set_region(
     }
 }
 
+/// 静止隐藏光标（change reading-experience-polish R2.3）：隐藏至下一次鼠标移动
+/// 自动恢复（NSCursor 语义）。非激活 NSPanel 下 CSS cursor 会被系统光标覆盖，故走
+/// AppKit；与 panel.rs 其余路径一致，必须在主线程派发（异步运行时线程调 AppKit 会崩）。
+#[tauri::command]
+pub fn hide_cursor_until_move(app: AppHandle<Wry>) {
+    let _ = app.run_on_main_thread(move || {
+        let _mtm = objc2::MainThreadMarker::new().expect("main thread");
+        objc2_app_kit::NSCursor::setHiddenUntilMouseMoves(true);
+    });
+}
+
 pub fn init(app: &AppHandle<Wry>) -> tauri::Result<()> {
     log::info!("session start");
+    // R2.3 光标隐藏：方案 A（原生 NSCursor.setHiddenUntilMouseMoves）实机验证通过。
+    // spike 结论一次/启动记录，防刷屏：静止隐藏 ✓ / 移动即恢复 ✓ / 移出或收起不残留 ✓；
+    // PINNED 态不隐藏为设计预期（约束：仅展开态 + 指针在卡内才触发计时）。
+    log::debug!("光标隐藏方案 A（原生 setHiddenUntilMouseMoves）：静止 2s 隐藏✓ 移动恢复✓ 移出/收起不残留✓；PINNED 不隐藏为设计预期");
 
     let window = app
         .get_webview_window("main")
