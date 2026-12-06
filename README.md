@@ -12,6 +12,8 @@
 
 ## 自存文字：导入网页与文档
 
+![自存文字导入演示](docs/images/cundu-import-demo.gif)
+
 除内置语料外，可以把任意网页文章、博客或本地文档剪藏为带注疏的自存文字（仅存本地、不进每日推荐）：
 
 1. **生成导入 JSON** —— 用仓库自带的 [`cundu-import` skill](.claude/skills/cundu-import/SKILL.md)（配合 Claude 使用）：给它 URL、文档路径或直接粘贴正文，产出带注疏气泡、小序、尾评、底本信息的 JSON 到 `~/Documents/藏书册导入/`。
