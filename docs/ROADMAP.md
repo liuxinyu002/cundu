@@ -444,6 +444,7 @@
 - [x] 应用图标（2026-11-25 commit 3223ac3）+ 版本号 0.1.0 → 1.0.0（tauri.conf.json / Cargo.toml / package.json 三处）+ bundle 配置补 `macOS.signingIdentity: "-"`（A6 ad-hoc 固化进打包链路，DMG 内含签名）
 - [x] `pnpm tauri build` → `cundu_1.0.0_aarch64.dmg`（3.52MB）+ `cundu.app`（6.85MB）；ad-hoc 签名（DMG 内 app `codesign --verify --deep --strict` 通过；`spctl` 拒绝为 A6 预期，Gatekeeper 首启「右键→打开」指引见 README）
 - [x] DESIGN §7 统一验收清单状态归档（design.md §7.1：✅ 已验证 / ◐ 待人工 / ※ 决议取代措辞）；README（特性/手势/安装/Gatekeeper 指引；产品截图留 TODO 占位——截图会话期间屏幕锁定，待操作者解锁后补拍至 docs/images/）
+- [x] GitHub Actions CI（2026-12-07）：push 到 main 自动编译 macOS Universal DMG → 滚动 release tag `latest`（README 下载链接改固定地址）；Windows 未包含——`objc2`/`tauri-nspanel` 等 macOS 专属依赖未按 target 门控，`cargo check --target x86_64-pc-windows-msvc` 直接编译失败，需先做窗口层移植
 - [x] 最终 `git commit -m "Phase 7 complete: v1.0 发布"`
 
 ### Definition of Done

@@ -21,7 +21,7 @@
 
 ## 下载
 
-- **macOS（Apple Silicon / Intel，Universal）**：[cundu_1.0.0_universal.dmg](https://github.com/liuxinyu002/cundu/releases/download/v1.0.0/cundu_1.0.0_universal.dmg)
+- **macOS（Apple Silicon / Intel，Universal）**：[cundu_universal.dmg](https://github.com/liuxinyu002/cundu/releases/download/latest/cundu_universal.dmg)（每次 push 到 main 由 CI 自动编译，链接永久有效）
 - 历史版本见 [Releases](https://github.com/liuxinyu002/cundu/releases)
 
 ### 安装与首次启动

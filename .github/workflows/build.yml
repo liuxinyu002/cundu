@@ -1,0 +1,72 @@
+name: build
+
+# 每次 push 到 main → 编译 macOS Universal（arm64 + x86_64）DMG，
+# 发布到固定 tag `latest` 的滚动 Release，下载链接永久不变：
+#   https://github.com/liuxinyu002/cundu/releases/download/latest/cundu_universal.dmg
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 编译 Universal DMG
+        run: pnpm tauri build --target universal-apple-darwin
+
+      - name: 产物更名为稳定链接名
+        run: cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg cundu_universal.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: cundu_universal.dmg
+          if-no-files-found: error
+
+  release:
+    needs: macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 最新构建（自动发布）
+          body: |
+            由 GitHub Actions 于每次 push 到 main 时自动编译。
+            macOS Universal（Apple Silicon / Intel），ad-hoc 签名未公证，首次打开需右键 → 打开。
+          prerelease: true
+          files: dist/*
