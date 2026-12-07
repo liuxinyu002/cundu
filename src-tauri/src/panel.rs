@@ -217,15 +217,26 @@ impl Interaction {
         // 时反复 exit/enter → 蓄力计时器反复打断（卡顿）+ 每次翻转刷两行日志。
         // 卡片最小边 ≥412px 仍吃满 8px。
         let hyst = (rw.min(rh) / 10.0).clamp(2.0, 8.0);
+        // 贴屏边不内缩（2026-12-01）：停靠边（左/右）与屏幕可见区边缘重合，
+        // 光标无法从该侧「走出去」——内缩只会把热区外侧 hyst 宽（卡片档 8px，
+        // 占 20px 热区 40%）判成「已离场」：悬停蓄力 → 展开 → 跨 kind 立即
+        // exit → 收起 → 再 enter，180+600ms 一周期反复开/关（光标静止亦自持）。
+        // 上下边与内侧边仍可跨越，保留迟滞防贴缘抖动。
+        let dock_left = self
+            .anchor
+            .try_lock()
+            .map(|a| a.edge == Edge::Left)
+            .unwrap_or(false);
+        let (l_in, r_in) = if dock_left { (0.0, hyst) } else { (hyst, 0.0) };
         let (ix, iy, iw, ih) = if region.ignoring {
             // 穿透中（光标在场外）：外扩框接住进场
             (rx - hyst, ry - hyst, rw + hyst * 2.0, rh + hyst * 2.0)
         } else {
-            // 在场（光标在域内）：内缩框才算真离场
+            // 在场（光标在域内）：内缩框才算真离场（贴屏边除外）
             (
-                rx + hyst,
+                rx + l_in,
                 ry + hyst,
-                (rw - hyst * 2.0).max(1.0),
+                (rw - l_in - r_in).max(1.0),
                 (rh - hyst * 2.0).max(1.0),
             )
         };
