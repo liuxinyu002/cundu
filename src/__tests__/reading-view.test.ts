@@ -3,6 +3,7 @@ import {
   ANCHOR_VIEWPORT_RATIO,
   clampProgress,
   computeMask,
+  headerCollapse,
   isScrollable,
   locateAnchor,
   shouldFlash,
@@ -112,5 +113,43 @@ describe("shouldFlash：归位高亮三态", () => {
 
   it("从未收起过：不触发", () => {
     expect(shouldFlash(null, NOW, 120, THRESHOLD)).toBe(false);
+  });
+});
+
+describe("headerCollapse：顶栏塌缩派生值（collapsible-overlay-header D2）", () => {
+  const META_H = 48;
+
+  it("scrollTop = 0：完全展开", () => {
+    const s = headerCollapse(0, META_H);
+    expect(s.t).toBe(0);
+    expect(s.titleOpacity).toBe(1);
+    expect(s.titleY).toBe(0);
+    expect(s.progressY).toBe(0);
+    expect(s.collapsed).toBe(false);
+  });
+
+  it("scrollTop = metaH / 2：半塌缩", () => {
+    const s = headerCollapse(META_H / 2, META_H);
+    expect(s.t).toBe(0.5);
+    expect(s.titleOpacity).toBe(0.5);
+    expect(s.titleY).toBe(-0.5);
+    expect(s.progressY).toBe(-0.5);
+    expect(s.collapsed).toBe(false);
+  });
+
+  it("scrollTop ≥ metaH：完全塌缩（进度线停靠顶部）", () => {
+    for (const top of [META_H, META_H + 120]) {
+      const s = headerCollapse(top, META_H);
+      expect(s.t).toBe(1);
+      expect(s.titleOpacity).toBe(0);
+      expect(s.titleY).toBe(-1);
+      expect(s.progressY).toBe(-1);
+      expect(s.collapsed).toBe(true);
+    }
+  });
+
+  it("metaH 未测出（0）或有负 scrollTop：恒展开", () => {
+    expect(headerCollapse(120, 0).t).toBe(0);
+    expect(headerCollapse(-20, META_H).t).toBe(0);
   });
 });

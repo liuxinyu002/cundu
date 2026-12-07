@@ -56,6 +56,24 @@ export function locateAnchor(
   return boxes.length - 1;
 }
 
+/**
+ * 顶栏塌缩派生值（change collapsible-overlay-header D2）：t = scrollTop / metaH，钳制 0..1。
+ * titleY / progressY 为塌缩位移系数（-t），由组件乘上各自位移量（px）后写 translateY；
+ * scrollTop ≥ metaH 即完全塌缩（标题/作者不可见，仅留顶部进度线）。
+ */
+export function headerCollapse(scrollTop: number, metaH: number) {
+  const t = metaH > 0 ? Math.min(1, Math.max(0, scrollTop / metaH)) : 0;
+  // 位移系数归一化 0（避免 -0 传播到 style）
+  const shift = t > 0 ? -t : 0;
+  return {
+    t,
+    titleOpacity: 1 - t,
+    titleY: shift,
+    progressY: shift,
+    collapsed: t >= 1,
+  };
+}
+
 /** 隔时重开归位判定（R3.2 / D5）：收起超阈值且已读到中途才闪一次 */
 export function shouldFlash(
   lastCollapseAt: number | null,

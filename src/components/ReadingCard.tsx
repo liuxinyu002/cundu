@@ -46,7 +46,7 @@ import { isUserDocId } from "../types/work";
 import { AnnotatedText, splitTitleAnnotations } from "./AnnotatedText";
 import { GestureHint } from "./GestureHint";
 import { computePairedRows } from "@/lib/typography";
-import { ANCHOR_VIEWPORT_RATIO, clampProgress, computeMask, isScrollable, locateAnchor } from "@/lib/reading-view";
+import { ANCHOR_VIEWPORT_RATIO, SCROLL_EPSILON_PX, clampProgress, computeMask, headerCollapse, isScrollable, locateAnchor } from "@/lib/reading-view";
 
 /** DESIGN §3.1 三档排印参数（2026-11-09 调参：字号统一 16，宽度来自 _computed.target_width_px 310/376/400） */
 const TIER_SPEC: Record<
@@ -69,6 +69,13 @@ const DRAG_DAMPING = 0.5;
 const DRAG_TILT_FACTOR = 0.02;
 /** 卡片两侧可拖拽边距把手宽度（覆盖 padding 大部，不侵入正文选择区） */
 const GUTTER_PX = 18;
+/** 顶栏 Overlay 与正文之间的恒定留白（原 MetaBlock 流内 marginBottom，Overlay 后并入 meta 空间） */
+const META_GAP_PX = 10;
+/** 顶部 Peek 触发热区高度（指针距卡顶 < 此值）与停留延迟（防路过误触，DESIGN D3） */
+const PEEK_STRIP_PX = 16;
+const PEEK_DELAY_MS = 150;
+/** Peek 浮现/淡出补间时长（反向播放塌缩，DESIGN D3） */
+const PEEK_TWEEN_MS = 200;
 
 /** 字号三档偏移（ROADMAP P6 提前至 P5 实施，2026-11-11 操作者反馈：菜单快捷切换需实时生效。
  *  正文与标题同步偏移；meta/注音等宽小字保持固定。fit-guard 参数化，舒展档放不下联句时自动回落一句一行 */
@@ -439,7 +446,12 @@ function WorkBody({
   const fontScale = useSettings((s) => s.fontScale);
   const spec = { ...TIER_SPEC[tier], fontSize: TIER_SPEC[tier].fontSize + FONT_SCALE_OFFSET[fontScale] };
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** meta 区域：可滚动档为 Overlay 容器，S 档为流内 MetaBlock（两者 metaH 同义） */
   const metaRef = useRef<HTMLDivElement>(null);
+  /** 可塌标题/作者带 + 常驻进度线两个 Overlay 子层（D1/D2） */
+  const titleBandRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
   const bodyInnerRef = useRef<HTMLDivElement>(null);
   const scrollRootRef = useRef<HTMLDivElement>(null);
 
@@ -449,6 +461,93 @@ function WorkBody({
   const anchorIndexRef = useRef(-1);
   // 隔时重开归位高亮（R3.2）：锚点段索引，切篇即随 WorkBody 重挂取消
   const [flashIndex, setFlashIndex] = useState<number | null>(null);
+
+  // 顶栏塌缩（change collapsible-overlay-header）：t 由 scrollTop 派生，Peek 时反向回展
+  const [collapsed, setCollapsed] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const peekRef = useRef(false);
+  const peekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 顶栏几何与当前塌缩系数（metaH = 塌缩分母；collapseDist = 塌缩位移基准 px） */
+  const headerRef = useRef({ metaH: 0, collapseDist: 0, t: 0 });
+  /** 已写入的塌缩系数（量化后），重复值不写 style */
+  const writtenTRef = useRef(-1);
+  /** Peek 补间取消令牌（滚动/重挂即作废在跑补间） */
+  const tweenTokenRef = useRef(0);
+
+  const setPeekState = (v: boolean) => {
+    peekRef.current = v;
+    setPeek(v);
+  };
+
+  /** 顶栏塌缩写样式（D2）：仅 opacity / transform，量化后写入避免逐帧重算 */
+  const writeHeader = (tEff: number) => {
+    const q = Math.round(tEff * 100) / 100;
+    if (q === writtenTRef.current) return;
+    writtenTRef.current = q;
+    const dist = headerRef.current.collapseDist;
+    const shift = `translateY(${(-(q * dist)).toFixed(1)}px)`;
+    const band = titleBandRef.current;
+    if (band) {
+      band.style.opacity = String(1 - q);
+      band.style.transform = shift;
+    }
+    if (lineRef.current) lineRef.current.style.transform = shift;
+  };
+
+  /** Peek 浮现/淡出：以补间反向播放塌缩（reduced 时直落，D3） */
+  useLayoutEffect(() => {
+    const token = ++tweenTokenRef.current;
+    const target = peek ? 0 : headerRef.current.t;
+    const from = writtenTRef.current < 0 ? target : writtenTRef.current;
+    if (reduced || from === target) {
+      writeHeader(target);
+      return;
+    }
+    const t0 = performance.now();
+    const step = () => {
+      if (token !== tweenTokenRef.current) return;
+      const p = Math.min(1, (performance.now() - t0) / PEEK_TWEEN_MS);
+      const eased = 1 - Math.pow(1 - p, 3);
+      writeHeader(from + (target - from) * eased);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, reduced]);
+
+  // 卸载/切篇清理：残留计时回调不得在下一篇误触 Peek（D3）
+  useEffect(
+    () => () => {
+      if (peekTimerRef.current !== null) clearTimeout(peekTimerRef.current);
+      tweenTokenRef.current++;
+    },
+    [],
+  );
+
+  /** 顶部窄条 Peek（D3）：指针在卡顶 16px 内静止 150ms 才浮现；离开顶栏区域即淡出 */
+  const onRootPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!spec.scroll) return;
+    const root = rootRef.current;
+    // 展开态（含 M 档单屏）无需 Peek：顶栏本就可见
+    if (!root || headerRef.current.t <= 0) return;
+    const y = e.clientY - root.getBoundingClientRect().top;
+    // 浮现后保持到指针离开顶栏区域（窄条 + 标题带）——否则移到标题带上就会收起，无法拖拽
+    if (y >= headerRef.current.collapseDist) {
+      if (peekTimerRef.current !== null) {
+        clearTimeout(peekTimerRef.current);
+        peekTimerRef.current = null;
+      }
+      if (peekRef.current) setPeekState(false);
+      return;
+    }
+    // 窄条内静止 150ms 才浮现（路过不误触）
+    if (!peekRef.current && y < PEEK_STRIP_PX && peekTimerRef.current === null) {
+      peekTimerRef.current = setTimeout(() => {
+        peekTimerRef.current = null;
+        if (headerRef.current.t > 0) setPeekState(true);
+      }, PEEK_DELAY_MS);
+    }
+  };
 
   /** 记录当前阅读段（R3.2 归位高亮基准）：取视口顶部往下约 1/3 的视线落点所在段
    *  （而非视口最顶端——顶端常是上一段残尾，会导致归位高亮误闪到上一段）；
@@ -525,12 +624,23 @@ function WorkBody({
     const body = bodyInnerRef.current;
     if (!meta || !body) return;
     const metaH = meta.offsetHeight;
-    const bodyNat = body.scrollHeight;
-    debug(`[card-layout] ${work.id} metaH=${metaH} bodyNat=${bodyNat} tier=${work._computed.layout_tier}`);
+    debug(`[card-layout] ${work.id} metaH=${metaH} tier=${work._computed.layout_tier}`);
     if (spec.scroll) {
-      const avail = CARD_MAX_H - spec.padY * 2 - metaH;
-      const scrollH = Math.min(bodyNat, avail);
-      onNaturalHeight(metaH + scrollH + spec.padY * 2);
+      // 顶栏 Overlay（D1）：滚动内容顶部垫恒定 meta 空白 padding，视口高把 meta 空间算进来——
+      // 内容 +meta 空间与视口 +meta 空间相消，卡片总高 / maxScroll / 恢复位置与流内占位数值相等
+      const metaSpace = metaH + META_GAP_PX;
+      body.style.paddingTop = `${metaSpace}px`;
+      const bodyNat = body.scrollHeight - metaSpace;
+      // 塌缩位移：标题带 + 间隙 + 顶部留白 → 完全塌缩时进度线贴卡顶
+      headerRef.current = {
+        metaH: metaSpace,
+        collapseDist: (lineRef.current?.offsetTop ?? metaH) + spec.padY,
+        t: 0,
+      };
+      writtenTRef.current = -1;
+      const scrollH = Math.min(metaSpace + bodyNat, CARD_MAX_H - spec.padY * 2);
+      onNaturalHeight(scrollH + spec.padY * 2);
+      debug(`[card-layout] ${work.id} bodyNat=${bodyNat} scrollH=${scrollH}`);
       if (scrollRootRef.current) {
         scrollRootRef.current.style.height = `${scrollH}px`;
         const vp = scrollRootRef.current.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
@@ -556,7 +666,7 @@ function WorkBody({
           };
           // 一屏放得下（无需滚动）= 打开即读完：M/L 档短篇（如 86 字的《江城子》）
           // 永远不触发 scroll 事件、没有触底机会，否则历史永不显示「已读完」
-          if (bodyNat <= avail + 2) {
+          if (metaSpace + bodyNat <= CARD_MAX_H - spec.padY * 2 + SCROLL_EPSILON_PX) {
             persist(0, true);
           }
           // 恢复滚动进度（P4 持久化；先恢复再挂监听避免保存回写覆盖）。
@@ -590,6 +700,17 @@ function WorkBody({
               ? Math.round(clampProgress(top, maxScroll) * 100) / 100
               : null;
             setProgress((prev) => (prev === p ? prev : p));
+            // 顶栏塌缩（D2/D3）：滚动即收起 Peek、作废在跑补间，按 scrollTop 直接写样式
+            if (peekTimerRef.current !== null) {
+              clearTimeout(peekTimerRef.current);
+              peekTimerRef.current = null;
+            }
+            if (peekRef.current) setPeekState(false);
+            const sc = headerCollapse(top, headerRef.current.metaH);
+            headerRef.current.t = sc.t;
+            tweenTokenRef.current++;
+            writeHeader(peekRef.current ? 0 : sc.t);
+            setCollapsed((prev) => (prev === sc.collapsed ? prev : sc.collapsed));
           };
           // 首帧（恢复 scrollTop 之后）即上遮罩与进度，不等首次滚动
           applyScrollView();
@@ -626,41 +747,92 @@ function WorkBody({
         }
       }
     } else {
+      const bodyNat = body.scrollHeight;
       onNaturalHeight(metaH + bodyNat + spec.padY * 2);
       // 不可滚动档（S）：无遮罩/进度/锚点（门槛 maxScroll > 2 统一），归位闪也不触发（scrollTop 恒 0）
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [work.id, spec.fontSize, spec.scroll]);
 
+  // 顶栏拖拽三态（D5）：展开态与 Peek 态可拖，塌缩态不挂顶栏拖拽（两侧 gutter 兜底）
+  const headerDraggable = !collapsed || peek;
+  // dev：绿框标出顶部拖拽热区（outline 不参与布局，不改变 metaH 实测）
+  const hotzone =
+    import.meta.env.DEV && devFlags.showHotzoneRect
+      ? { outline: "1px dashed rgba(22,163,74,.85)", outlineOffset: 2 }
+      : {};
+
   return (
     <motion.div
+      ref={rootRef}
+      onPointerMove={onRootPointerMove}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ delay: 0.06, duration: 0.14, ease: "easeOut" }}
       style={{
-        position: "relative", // 收藏印章闪现定位基底
+        position: "relative", // 收藏印章闪现 / 顶栏 Overlay 定位基底
         padding: `${spec.padY}px ${spec.padX}px`,
         display: "flex",
         flexDirection: "column",
       }}
     >
-      {/* 元信息区可发起切篇拖拽（FR-04）；不参与文本选区，拖拽不误选字。
-          dev：绿框标出顶部拖拽热区（outline 不参与布局，不改变 metaH 实测） */}
-      <div
-        {...dragBind()}
-        style={{
-          flex: "0 0 auto",
-          cursor: "grab",
-          touchAction: "none",
-          userSelect: "none",
-          WebkitUserSelect: "none",
-          ...(import.meta.env.DEV && devFlags.showHotzoneRect
-            ? { outline: "1px dashed rgba(22,163,74,.85)", outlineOffset: 2 }
-            : {}),
-        }}
-      >
-        <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} progress={progress} />
-      </div>
+      {spec.scroll ? (
+        /* 顶栏 Overlay（D1/D2）：可塌标题带 + 常驻进度线两个子层，浮在滚动区之上。
+           paddingBottom 等同原 MetaBlock 的 paddingBottom，保证 metaH 与流内占位数值一致 */
+        <div
+          ref={metaRef}
+          style={{
+            position: "absolute",
+            top: spec.padY,
+            left: spec.padX,
+            right: spec.padX,
+            zIndex: 2,
+            paddingBottom: 10,
+            pointerEvents: "none", // 容器不拦指针，子层按状态各自开关
+            // Peek 浮现态：不透明纸色底衬 + 底部渐变，避免与底层正文叠字（D4）
+            ...(peek
+              ? {
+                  background:
+                    "linear-gradient(to bottom, var(--cr-bg-paper) calc(100% - 8px), transparent)",
+                }
+              : {}),
+          }}
+        >
+          <div
+            ref={titleBandRef}
+            {...(headerDraggable ? dragBind() : {})}
+            style={{
+              cursor: "grab",
+              touchAction: "none",
+              userSelect: "none",
+              WebkitUserSelect: "none",
+              // 塌缩态不拦指针（顶部正文字选优先，D4）
+              pointerEvents: collapsed && !peek ? "none" : "auto",
+              ...hotzone,
+            }}
+          >
+            <MetaTitleRow work={work} fontSize={spec.fontSize} />
+          </div>
+          <div ref={lineRef} style={{ marginTop: 8, pointerEvents: "none" }}>
+            <MetaRule work={work} progress={progress} />
+          </div>
+        </div>
+      ) : (
+        /* S 档无滚动：顶栏保持流内常驻占位与完整可见（D7） */
+        <div
+          {...dragBind()}
+          style={{
+            flex: "0 0 auto",
+            cursor: "grab",
+            touchAction: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+            ...hotzone,
+          }}
+        >
+          <MetaBlock ref={metaRef} work={work} fontSize={spec.fontSize} progress={progress} />
+        </div>
+      )}
       <BodyArea
         work={work}
         spec={spec}
@@ -757,91 +929,108 @@ function DogEar({ pinned, onToggle }: { pinned: boolean; onToggle: () => void })
   );
 }
 
-/** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」+ 手绘分割线；title 注疏锚定 */
-const MetaBlock = React.forwardRef<
-  HTMLDivElement,
-  { work: Work; fontSize?: number; progress?: number | null }
->(
-  function MetaBlock({ work, fontSize = 16, progress = null }, ref) {
+/** 元信息行「【标题】· 副标 · 〔朝代〕作者（译者）」；title 注疏锚定。
+ *  可滚动档作为 Overlay 可塌子层，S 档作为流内 MetaBlock 的一部分。 */
+function MetaTitleRow({ work, fontSize = 16 }: { work: Work; fontSize?: number }) {
   const { titleSegs, subSegs } = splitTitleAnnotations(work);
   return (
-    <div ref={ref} style={{ flex: "0 0 auto", paddingBottom: 10, marginBottom: 10 }}>
-      <div
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        gap: 6,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+      }}
+    >
+      <span
         style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: 6,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
+          fontFamily: "var(--cr-font-reading)",
+          fontWeight: 600,
+          fontSize,
+          color: "var(--cr-ink-primary)",
         }}
       >
-        <span
-          style={{
-            fontFamily: "var(--cr-font-reading)",
-            fontWeight: 600,
-            fontSize,
-            color: "var(--cr-ink-primary)",
-          }}
-        >
-          {titleSegs.map((seg, i) =>
+        {titleSegs.map((seg, i) =>
+          seg.anchor ? (
+            <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|t`} />
+          ) : (
+            <span key={i}>{seg.text}</span>
+          ),
+        )}
+      </span>
+      {work.subtitle && (
+        <span style={{ fontFamily: "var(--cr-font-meta)", fontSize: 10.5, color: "var(--cr-ink-secondary)" }}>
+          {subSegs.map((seg, i) =>
             seg.anchor ? (
-              <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|t`} />
+              <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|s`} />
             ) : (
               <span key={i}>{seg.text}</span>
             ),
           )}
         </span>
-        {work.subtitle && (
-          <span style={{ fontFamily: "var(--cr-font-meta)", fontSize: 10.5, color: "var(--cr-ink-secondary)" }}>
-            {subSegs.map((seg, i) =>
-              seg.anchor ? (
-                <AnnotatedText key={i} single={seg} seedBase={`title|${work.id}|s`} />
-              ) : (
-                <span key={i}>{seg.text}</span>
-              ),
-            )}
-          </span>
-        )}
-        <span
-          style={{
-            fontFamily: "var(--cr-font-meta)",
-            fontSize: 10.5,
-            color: "var(--cr-ink-secondary)",
-            marginLeft: "auto",
-          }}
-        >
-          {work.era_or_period ? `〔${work.era_or_period}〕` : ""}
-          {work.author}
-          {work.translator ? `（${work.translator}）` : ""}
-        </span>
-      </div>
-      {/* 手绘分割线：@looseleaf/squiggle（墨色波浪，DESIGN §6.2）。
-          进度染色（R1.3）：上层同 seed 同参叠一层朱砂红，按 scrollTop/maxScroll
-          以 clip-path 自左向右显形；不可滚动（S/M 单屏）时不渲染上层，保持原样 */}
-      <div style={{ position: "relative", height: 3, marginTop: 8 }}>
-        <Squiggle
-          kind="wavy"
-          tone="ink"
-          weight="fine"
-          seed={`divider|${work.id}`}
-          className="h-[3px] opacity-60"
-        />
-        {progress !== null && (
-          <Squiggle
-            {...PROGRESS_MARK}
-            seed={`divider|${work.id}`}
-            className="h-[3px]"
-            style={{
-              position: "absolute",
-              inset: 0,
-              clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
-            }}
-          />
-        )}
-      </div>
+      )}
+      <span
+        style={{
+          fontFamily: "var(--cr-font-meta)",
+          fontSize: 10.5,
+          color: "var(--cr-ink-secondary)",
+          marginLeft: "auto",
+        }}
+      >
+        {work.era_or_period ? `〔${work.era_or_period}〕` : ""}
+        {work.author}
+        {work.translator ? `（${work.translator}）` : ""}
+      </span>
     </div>
   );
-});
+}
+
+/** 手绘分割线：@looseleaf/squiggle（墨色波浪，DESIGN §6.2）。
+ *  进度染色（R1.3）：上层同 seed 同参叠一层朱砂红，按 scrollTop/maxScroll
+ *  以 clip-path 自左向右显形；不可滚动（S/M 单屏）时不渲染上层，保持原样 */
+function MetaRule({ work, progress = null }: { work: Work; progress?: number | null }) {
+  return (
+    <div style={{ position: "relative", height: 3 }}>
+      <Squiggle
+        kind="wavy"
+        tone="ink"
+        weight="fine"
+        seed={`divider|${work.id}`}
+        className="h-[3px] opacity-60"
+      />
+      {progress !== null && (
+        <Squiggle
+          {...PROGRESS_MARK}
+          seed={`divider|${work.id}`}
+          className="h-[3px]"
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 元信息区（S 档流内常驻）：标题行 + 手绘分割线 */
+const MetaBlock = React.forwardRef<
+  HTMLDivElement,
+  { work: Work; fontSize?: number; progress?: number | null }
+>(
+  function MetaBlock({ work, fontSize = 16, progress = null }, ref) {
+    return (
+      <div ref={ref} style={{ flex: "0 0 auto", paddingBottom: 10, marginBottom: 10 }}>
+        <MetaTitleRow work={work} fontSize={fontSize} />
+        <div style={{ marginTop: 8 }}>
+          <MetaRule work={work} progress={progress} />
+        </div>
+      </div>
+    );
+  },
+);
 
 /** 正文区：preface（朱砂竖线小序）→ 段落（分阕星标/注疏/小标题）→ postscript（暖纸底块）。
  *  export 仅为渲染单测（reading-structure.test.ts）。 */
